@@ -1,10 +1,11 @@
-## 3.0.0-dev.1
+# Changelog
 
+## 3.0.0
+
+- **Breaking:** The default import exposes `Parquet`, typed scans, and Dart model adapters. The v0.2 reader and writer APIs are available from `package:parquet/compat.dart`.
 - Add typed scans, record mapping, bounded stream input, sequential output and Dart file adapters.
 - Decode mixed dictionary and plain pages in order, respect unprefixed legacy levels, and propagate page CRC policy to workers.
 - Correct DECIMAL and boolean statistics, batch column ranges and reuse compression sessions.
-
-# Changelog
 
 ## 0.2.1
 

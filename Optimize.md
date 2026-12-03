@@ -376,7 +376,7 @@ Future<void> saveSales(File file, Stream<Sale> sales) async {
 
 ## 11. v3 预览实施与验证（2026-12-03）
 
-六个包的预览版本是 `3.0.0-dev.1`，共同开发分支是 `v3-api-performance`。本文第 1～10 节保留分析时的基线、候选和设计草案。下面记录实际接口和实测范围。工作区根和 Parquet 仓库各保留一份此文档，方便从分支审阅。
+正式版为 `3.0.0`，使用 pub.dev 上的 `^3.0.0` 依赖。下文的实测针对 `v3-api-performance` 分支的 `3.0.0-dev.1` 预览源码。本文第 1～10 节保留分析时的基线、候选和设计草案。下面记录实际接口和实测范围。工作区根和 Parquet 仓库各保留一份此文档，方便从分支审阅。
 
 ### 11.1 已交付的调用面
 
@@ -389,7 +389,7 @@ Future<void> saveSales(File file, Stream<Sale> sales) async {
 | LZO | `LzoBlockCodec`、`LzopCodec` | raw 选择算法族并提供解压容量；lzop 使用容器校验。Parquet 的 Hadoop 大端分块留在 Parquet 格式适配层。 |
 | Parquet | `Parquet.open/openSync/decode/encode/writer`、`scan`、`batches/rows/collect`、`RowAdapter<T>` | `io.dart` 对接 File、RandomAccessFile，`web.dart` 对接 Blob、OPFS、IndexedDB。顺序写入支持 StreamSink、背压、finish 和 abort。原始元数据与页头在 `format.dart`，物理行组、checkpoint 等在 `advanced.dart`。 |
 
-四个压缩库的主库导出同一份 `ByteCodec`、`ByteCodecOperations` 和 `ByteCodecSession`。四种调用是 `encode`、`decode`、`encodeInto`、`decodeInto`，目标缓冲区均为第二个参数。分配式解压支持精确长度和最大长度。旧公开符号可从各库的 `compat.dart` 导入。预览版在源码检出中用 `pubspec_overrides.yaml` 固定精确依赖提交；应用侧使用 Git 预览时要在应用根目录采用相同的覆盖项。
+四个压缩库的主库导出同一份 `ByteCodec`、`ByteCodecOperations` 和 `ByteCodecSession`。四种调用是 `encode`、`decode`、`encodeInto`、`decodeInto`，目标缓冲区均为第二个参数。分配式解压支持精确长度和最大长度。旧公开符号可从各库的 `compat.dart` 导入。预览分支用 `pubspec_overrides.yaml` 固定当时测量的提交。正式版应用直接声明 pub.dev 依赖，例如 `parquet: ^3.0.0`。
 
 ### 11.2 实际改动与正确性
 

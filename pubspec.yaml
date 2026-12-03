@@ -1,6 +1,6 @@
 name: parquet
 description: Pure Dart Apache Parquet reader and writer with VM and Web support.
-version: 3.0.0-dev.1
+version: 3.0.0
 repository: https://github.com/unk-404/dart_parquet
 issue_tracker: https://github.com/unk-404/dart_parquet/issues
 
@@ -14,11 +14,11 @@ environment:
   sdk: ^3.13.5
 
 dependencies:
-  blit: ^3.0.0-dev.1
-  snappy_neo: ^3.0.0-dev.1
-  zstd_neo: ^3.0.0-dev.1
-  brotli_neo: ^3.0.0-dev.1
-  lzo_neo: ^3.0.0-dev.1
+  blit: ^3.0.0
+  snappy_neo: ^3.0.0
+  zstd_neo: ^3.0.0
+  brotli_neo: ^3.0.0
+  lzo_neo: ^3.0.0
   dart_lz4: ^1.4.0
   just_deflate: ^0.1.0
 

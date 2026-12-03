@@ -52,9 +52,11 @@ used in the older examples below are available from `package:parquet/compat.dart
 
 ## Installation
 
-For the v3 source preview, clone this branch and run `dart pub get`. Its
-`pubspec_overrides.yaml` pins the five cooperating source revisions. Applications
-testing the Git preview must put those same overrides in their root package.
+```sh
+dart pub add parquet:^3.0.0
+```
+
+Pub resolves Blit and the compression packages from pub.dev.
 
 ## Quick start
 
@@ -176,17 +178,24 @@ read from a file.
 
 ### Streaming to a file
 
-`ParquetStreamWriter` writes each row group directly to a blit `BlitFile`
-(OPFS on Web), so the complete file is never buffered in memory:
+The Dart file adapter writes row groups directly to its output:
 
 ```dart
-import 'package:blit/blit.dart';
+import 'dart:io';
+import 'package:parquet/io.dart';
 
-final file = await blit.open('data.parquet');
-final writer = ParquetStreamWriter(table.schema, file);
-await writer.add(table);
-await writer.add(anotherTable);
-await writer.finish(close: true);
+final writer = await Parquet.writer(
+  File('data.parquet').asParquetOutput(),
+  schema: table.schema,
+);
+try {
+  await writer.writeRowGroup(table);
+  await writer.writeRowGroup(anotherTable);
+  await writer.finish();
+} catch (_) {
+  await writer.abort();
+  rethrow;
+}
 ```
 
 ### Metadata sidecars and resume
