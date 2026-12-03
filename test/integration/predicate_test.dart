@@ -47,15 +47,16 @@ void main() {
     expect((table['str'] as BinaryColumn).getString(0), 'value-00007');
   });
 
-  test('nested row filtering is explicit unsupported', () {
+  test('nested row filtering preserves complete selected rows', () {
     final nested = ParquetReader.fromBytes(
       File('test/fixtures/nested_uncompressed.parquet').readAsBytesSync(),
     );
-    expect(
-      () => nested.readTableSync(
-        predicate: ColumnPredicate('id', FilterOperator.gt, 5),
-      ),
-      throwsA(isA<ParquetUnsupportedException>()),
-    );
+    final full = nested.readTableSync();
+    final predicate = ColumnPredicate('id', FilterOperator.gt, 5);
+    final table = nested.readTableSync(predicate: predicate);
+    expect(table.rows.map((row) => row.toMap()).toList(), [
+      for (final row in full.rows)
+        if (predicate.matchesRow(row)) row.toMap(),
+    ]);
   });
 }

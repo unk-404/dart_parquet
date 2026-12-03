@@ -315,6 +315,18 @@ final class _Shredder {
       final data = _leaf(node)..setEntryCount(numRows);
       final maxDef = node.maxDefLevel;
       if (!node.isOptional) {
+        if (fastFlat &&
+            numRows >= 4096 &&
+            column.validity.nullCount == 0 &&
+            (column is Int32Column ||
+                column is Int64Column ||
+                column is Float32Column ||
+                column is Float64Column ||
+                column is BooleanColumn)) {
+          data.allPresent = true;
+          data.sourceColumn = column;
+          return;
+        }
         data.values = List<Object?>.generate(numRows, (row) {
           if (column.isNull(row)) {
             throw ArgumentError(

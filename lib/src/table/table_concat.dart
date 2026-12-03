@@ -8,6 +8,7 @@ import '../util/errors.dart';
 import '../util/int64.dart';
 import 'column.dart';
 import 'table.dart';
+import 'selection.dart';
 
 /// Concatenates [tables] (same schema/projection) into one table.
 ParquetTable concatTables(ParquetSchema schema, List<ParquetTable> tables) {
@@ -40,7 +41,7 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
   if (column is Int32Column) {
     return Int32Column(
       name: column.name,
-      values: Int32List.fromList(column.values.sublist(0, length)),
+      values: Int32List.sublistView(column.values, 0, length),
       validity: validity,
     );
   }
@@ -55,14 +56,14 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
   if (column is Float32Column) {
     return Float32Column(
       name: column.name,
-      values: Float32List.fromList(column.values.sublist(0, length)),
+      values: Float32List.sublistView(column.values, 0, length),
       validity: validity,
     );
   }
   if (column is Float64Column) {
     return Float64Column(
       name: column.name,
-      values: Float64List.fromList(column.values.sublist(0, length)),
+      values: Float64List.sublistView(column.values, 0, length),
       validity: validity,
     );
   }
@@ -75,7 +76,7 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
   }
   if (column is BinaryColumn) {
     final end = column.offsets[length];
-    final data = Uint8List.fromList(column.data.sublist(0, end));
+    final data = Uint8List.sublistView(column.data, 0, end);
     final offsets = Uint32List(length + 1);
     for (var i = 0; i <= length; i++) {
       offsets[i] = column.offsets[i];
@@ -92,7 +93,7 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
     final end = length * column.width;
     return FixedLenColumn(
       name: column.name,
-      data: Uint8List.fromList(column.data.sublist(0, end)),
+      data: Uint8List.sublistView(column.data, 0, end),
       width: column.width,
       validity: validity,
     );
@@ -101,13 +102,11 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
     final end = length * 12;
     return Int96Column(
       name: column.name,
-      data: Uint8List.fromList(column.data.sublist(0, end)),
+      data: Uint8List.sublistView(column.data, 0, end),
       validity: validity,
     );
   }
-  throw ParquetUnsupportedException(
-    'slicing ${column.runtimeType} is not supported in v0.1.0',
-  );
+  return takeColumnRows(column, List<int>.generate(length, (i) => i));
 }
 
 ParquetColumn _concatColumn(String name, List<ParquetColumn> columns) {

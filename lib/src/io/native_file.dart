@@ -21,7 +21,17 @@ const bool fileSourcesSupported = true;
 /// has one file position: concurrent `read` calls are safe and correct, they
 /// simply execute one at a time.
 final class NativeFileSource implements ParquetSource {
-  NativeFileSource._(this.path, this._file);
+  NativeFileSource._(this.path, this._file, [this._ownsFile = true]);
+
+  /// The caller lends exclusive use of the handle's cursor until close.
+  NativeFileSource.fromHandle(
+    RandomAccessFile file, {
+    bool takeOwnership = false,
+  }) : this._('<handle>', file, takeOwnership);
+
+  final bool _ownsFile;
+  Future<int>? _size;
+  Future<int> _fileLength() => _size ??= _file.length();
 
   /// Opens [path] for reading. Throws [FileSystemException] if it is missing or
   /// cannot be opened.
@@ -56,7 +66,7 @@ final class NativeFileSource implements ParquetSource {
   @override
   Future<int> get length async {
     _checkOpen();
-    return _file.length();
+    return _serialize(_fileLength);
   }
 
   @override
@@ -66,7 +76,7 @@ final class NativeFileSource implements ParquetSource {
       throw RangeError.range(offset, 0, null, 'offset');
     }
     return _serialize(() async {
-      final fileLength = await _file.length();
+      final fileLength = await _fileLength();
       RangeError.checkValidRange(offset, offset + length, fileLength);
       if (length == 0) return Bytes.empty;
       await _file.setPosition(offset);
@@ -86,7 +96,7 @@ final class NativeFileSource implements ParquetSource {
     if (_closed) return;
     _closed = true;
     await _queue;
-    await _file.close();
+    if (_ownsFile) await _file.close();
   }
 }
 

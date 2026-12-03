@@ -15,6 +15,7 @@ import '../format/thrift.dart';
 import '../metadata/file_metadata_codec.dart';
 import '../schema/schema.dart';
 import '../table/table.dart';
+import '../table/record_batch.dart';
 import '../util/bytes.dart';
 import '../util/errors.dart';
 import 'column_writer.dart';
@@ -38,10 +39,28 @@ import 'writer_options.dart';
 final class ParquetStreamWriter {
   /// Creates a stream writer for [schema] on an already-open [file].
   ParquetStreamWriter(
+    ParquetSchema schema,
+    BlitFile file, {
+    ParquetWriterOptions options = const ParquetWriterOptions(),
+  }) : this._new(schema, file, null, false, null, options);
+
+  /// Sequential output. Each addStream completes before later bytes are appended.
+  ParquetStreamWriter.toSink(
+    ParquetSchema schema,
+    StreamSink<List<int>> sink, {
+    ParquetWriterOptions options = const ParquetWriterOptions(),
+    bool takeOwnership = false,
+    Future<void> Function()? flush,
+  }) : this._new(schema, null, sink, takeOwnership, flush, options);
+
+  ParquetStreamWriter._new(
     this.schema,
-    this.file, {
-    this.options = const ParquetWriterOptions(),
-  }) {
+    this._file,
+    this._sink,
+    this._ownsSink,
+    this._flushSink,
+    this.options,
+  ) {
     options.validate();
     validateSchemaShape(schema);
     _schemaElements = encodeSchemaElements(schema);
@@ -52,10 +71,13 @@ final class ParquetStreamWriter {
 
   ParquetStreamWriter._resume(
     this.schema,
-    this.file,
+    this._file,
     this.options,
     Map<int, Object?> resumedRaw,
-  ) : _resumedVersion = resumedRaw[1],
+  ) : _sink = null,
+      _ownsSink = false,
+      _flushSink = null,
+      _resumedVersion = resumedRaw[1],
       _resumedKeyValueMetadata = resumedRaw[5],
       _resumedColumnOrders = resumedRaw[7] {
     _schemaElements = encodeSchemaElements(schema);
@@ -132,7 +154,17 @@ final class ParquetStreamWriter {
 
   /// Destination file. Owned by the caller unless [finish] is called with
   /// `close: true`.
-  final BlitFile file;
+  BlitFile get file =>
+      _file ?? (throw StateError('Writer targets a sequential sink'));
+  final BlitFile? _file;
+  final StreamSink<List<int>>? _sink;
+  final bool _ownsSink;
+  final Future<void> Function()? _flushSink;
+  bool _aborted = false;
+  Object? _error;
+  StackTrace? _stack;
+  Future<void>? _aborting;
+  Future<void>? _closingSink;
 
   /// Options for every row group.
   final ParquetWriterOptions options;
@@ -177,6 +209,20 @@ final class ParquetStreamWriter {
   /// Appends [table] as one row group.
   Future<void> add(ParquetTable table) => _enqueue(() => _add(table));
 
+  Future<void> writeBatch(RecordBatch batch) => add(batch.toTable());
+  Future<void> writeRowGroup(ParquetTable group) => add(group);
+
+  /// Stops queued writes and releases an owned sink without appending a footer.
+  Future<void> abort() => _aborting ??= _abort();
+  Future<void> _abort() async {
+    _aborted = true;
+    await _tail;
+    if (_ownsSink) await _closeSink();
+  }
+
+  Future<void> _closeSink() =>
+      _closingSink ??= _sink!.close().then<void>((_) {});
+
   /// Writes the footer, flushes, and optionally closes [file].
   ///
   /// After this call no more row groups can be added.
@@ -187,14 +233,21 @@ final class ParquetStreamWriter {
   Future<void> close() => finish(close: true);
 
   Future<void> _enqueue(Future<void> Function() operation) {
-    final result = _tail.then((_) => operation());
-    _tail = result.catchError((Object _) {});
+    final result = _tail.then((_) {
+      if (_error != null) Error.throwWithStackTrace(_error!, _stack!);
+      if (_aborted) throw StateError('Parquet writer was aborted');
+      return operation();
+    });
+    _tail = result.catchError((Object error, StackTrace stack) {
+      _error ??= error;
+      _stack ??= stack;
+    });
     return result;
   }
 
   Future<void> _ensureStarted() async {
     if (_started) return;
-    await file.truncate(0);
+    await _file?.truncate(0);
     await _writeAt(0, Uint8List.fromList(_magic));
     _position = _magic.length;
     _started = true;
@@ -325,9 +378,14 @@ final class ParquetStreamWriter {
 
     await _writeAt(_position, trailer.bytes.asUint8List());
     _position += trailer.length;
-    await file.truncate(_position);
-    await file.flush();
-    if (close && !file.isClosed) await file.close();
+    if (_file case final file?) {
+      await file.truncate(_position);
+      await file.flush();
+      if (close && !file.isClosed) await file.close();
+    } else {
+      await _flushSink?.call();
+      if (close || _ownsSink) await _closeSink();
+    }
   }
 
   /// Builds the `FileMetaData` Thrift map used by [fileMetaData] and
@@ -360,7 +418,11 @@ final class ParquetStreamWriter {
   }
 
   Future<void> _writeAt(int offset, Uint8List bytes) async {
-    await file.writeAt(offset, bytes);
+    if (_file case final file?) {
+      await file.writeAllAt(offset, bytes);
+    } else {
+      await _sink!.addStream(Stream<List<int>>.value(bytes));
+    }
   }
 }
 

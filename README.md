@@ -8,6 +8,33 @@ A pure Dart Apache Parquet reader and writer for the Dart VM and the Web.
 supports the Dart VM, dart2js and dart2wasm, with in-memory bytes, native files,
 OPFS, IndexedDB, browser `Blob`/`File` and HTTP Range sources.
 
+## v3 queries and Dart I/O
+
+Use `Parquet` for in-memory encode/decode and for opening typed file or range inputs.
+The query below only returns `label` and stops after 100 matching rows.
+Column paths consist of segments, so `field('a.b')` and `field('a').child('b')` can address different fields.
+
+```dart
+import 'dart:io';
+import 'package:parquet/io.dart';
+
+Future<List<String?>> labels(File file) async {
+  final label = field('label');
+  final reader = await Parquet.open(file.asParquetInput());
+  try {
+    return await reader.scan(columns: [label], where: field('id').gt(10), limit: 100)
+        .rows((row) => row.nullableString(label)).toList();
+  } finally {
+    await reader.close();
+  }
+}
+```
+
+`ParquetSyncInput.bytes` and `Parquet.openSync` support repeated synchronous scans. `batches()` yields bounded record batches; `collect()` materializes the result. `ParquetInput.spool(stream, maxBytes: ...)` makes a non-seekable stream available once its footer arrives. VM file adapters own the handles they open. `ParquetIo.inputFromHandle` borrows an existing file handle and requires exclusive use of its cursor.
+
+`Parquet.writer(ParquetOutput.toSink(sink), schema: schema)` accepts `writeBatch`, `writeRowGroup` and `writeRows`. Use `RowAdapter<T>.define` to map Dart records or classes to flat fields; nested tables can be written with `writeBatch`. Call `finish()` to deliver the footer or `abort()` after a failed write. A borrowed sink stays with its caller; a file output closes on completion. `storeIncompressiblePages` lets V2 pages store raw values when compression provides no size benefit. Existing writer options retain their previous default layout.
+
+
 ## Requirements
 
 - Dart SDK 3.13.5 or newer.

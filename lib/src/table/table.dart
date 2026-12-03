@@ -1,6 +1,8 @@
 /// Columnar table and row view exposed by the reader.
 library;
 
+import 'dart:typed_data';
+
 import 'column.dart';
 import '../schema/schema.dart';
 
@@ -53,6 +55,51 @@ final class ParquetRow {
   final int index;
 
   Object? operator [](String name) => table[name].value(index);
+
+  /// Resolves a scalar field path through struct columns, preserving parent nulls.
+  Object? valueAt(List<String> path) {
+    if (path.isEmpty) throw ArgumentError('Empty field path');
+    var column = table[path.first];
+    for (final name in path.skip(1)) {
+      if (column is! StructColumn) {
+        throw ArgumentError('Expected a struct at $path');
+      }
+      if (column.isNull(index)) return null;
+      column =
+          column.fields[name] ?? (throw ArgumentError('Unknown field $name'));
+    }
+    return column.value(index);
+  }
+
+  /// Converts integer annotations to their exact signed or unsigned magnitude.
+  BigInt integerAt(List<String> path) {
+    final value = valueAt(path);
+    final exact = value is BigInt ? value : BigInt.from(value as int);
+    final type = table.schema.columnByPath(path)?.logicalType;
+    return type is IntegerLogicalType && !type.isSigned
+        ? exact.toUnsigned(type.bitWidth)
+        : exact;
+  }
+
+  /// Reads the original base-ten scale and signed unscaled integer.
+  ({BigInt unscaled, int scale}) decimalAt(List<String> path) {
+    final type = table.schema.columnByPath(path)?.logicalType;
+    if (type is! DecimalLogicalType)
+      throw ArgumentError('Expected DECIMAL at $path');
+    final value = valueAt(path);
+    if (value is Uint8List) {
+      if (value.isEmpty) throw FormatException('Empty DECIMAL at $path');
+      var result = value.first >= 128 ? -BigInt.one : BigInt.zero;
+      for (final byte in value) {
+        result = (result << 8) | BigInt.from(byte);
+      }
+      return (unscaled: result, scale: type.scale);
+    }
+    return (
+      unscaled: value is BigInt ? value : BigInt.from(value as int),
+      scale: type.scale,
+    );
+  }
 
   Map<String, Object?> toMap() {
     final out = <String, Object?>{};

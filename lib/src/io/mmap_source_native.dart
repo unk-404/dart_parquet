@@ -2,12 +2,11 @@
 ///
 /// Uses blit's native mmap engine directly. blit 0.2 removed the old public
 /// `bytes_ffi.dart` export, so this adapter imports the stable native mmap
-/// interface from `src/io/native/mmap.dart`.
+/// interface from `native.dart`.
 library;
 
 import 'package:blit/blit.dart' show Bytes;
-// ignore: implementation_imports
-import 'package:blit/src/io/native/mmap.dart' as blit_mmap;
+import 'package:blit/native.dart' as blit_mmap;
 
 import 'source.dart';
 

@@ -18,6 +18,7 @@ final class ParquetWriterOptions {
     this.useDictionary = true,
     this.dictionaryPageSizeLimit = 1024 * 1024,
     this.dataPageVersion = 1,
+    this.storeIncompressiblePages = false,
     this.writeStatistics = true,
     this.pageSize = 1024 * 1024,
     this.createdBy = 'parquet-dart version 0.2.1',
@@ -44,6 +45,9 @@ final class ParquetWriterOptions {
 
   /// Data page format version: 1 or 2.
   final int dataPageVersion;
+
+  /// Stores V2 values uncompressed when encoding would increase their size.
+  final bool storeIncompressiblePages;
 
   /// Whether chunk and page statistics are written.
   final bool writeStatistics;

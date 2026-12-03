@@ -10,10 +10,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../metadata/metadata.dart';
-import '../table/column.dart';
+import '../schema/schema.dart';
 import '../table/table.dart';
-import '../util/errors.dart';
-import '../util/int64.dart';
+import '../table/selection.dart';
 
 /// Comparison used by [ColumnPredicate].
 enum FilterOperator { eq, notEq, lt, ltEq, gt, gtEq, isNull, isNotNull, inSet }
@@ -33,6 +32,11 @@ abstract class ParquetPredicate {
 final class ColumnPredicate extends ParquetPredicate {
   ColumnPredicate(String path, this.operator, [this.value])
     : path = List<String>.unmodifiable(path.split('.'));
+
+  ColumnPredicate.path(Iterable<String> segments, this.operator, [this.value])
+    : path = List<String>.unmodifiable(segments) {
+    if (path.isEmpty) throw ArgumentError('Empty predicate path');
+  }
 
   final List<String> path;
   final FilterOperator operator;
@@ -54,9 +58,26 @@ final class ColumnPredicate extends ParquetPredicate {
       default:
         if (nullCount != null && nullCount >= numValues) return false;
     }
+    final descriptor = chunk.descriptor;
+    if (descriptor == null || descriptor.maxRepLevel > 0) return true;
+    final logical = descriptor.logicalType;
+    if (logical?.kind == LogicalTypeKind.decimal ||
+        logical is IntegerLogicalType && !logical.isSigned) {
+      return true;
+    }
+    if ((descriptor.physicalType == PhysicalType.byteArray ||
+            descriptor.physicalType == PhysicalType.fixedLenByteArray) &&
+        (stats.minValue == null || stats.maxValue == null)) {
+      return true;
+    }
     final min = _decode(chunk, stats.minValue ?? stats.min);
     final max = _decode(chunk, stats.maxValue ?? stats.max);
-    if (min == null || max == null) return true;
+    if (min == null ||
+        max == null ||
+        min is double && min.isNaN ||
+        max is double && max.isNaN)
+      return true;
+    if (operator == FilterOperator.inSet) return _inRange(min, max);
     final target = _coerce(value, min);
     if (target == null) return true;
     final cmpMin = _compareValues(min, target);
@@ -92,9 +113,15 @@ final class ColumnPredicate extends ParquetPredicate {
 
   @override
   bool matchesRow(ParquetRow row) {
-    final column = row.table.column(path.join('.'));
-    if (column == null) return true;
-    final actual = column.value(row.index);
+    final actual = row.valueAt(path);
+    if (actual == null) return _matchValue(null);
+    final type = row.table.schema.columnByPath(path)?.logicalType;
+    if (type is IntegerLogicalType && !type.isSigned)
+      return _matchValue(row.integerAt(path));
+    if (type is DecimalLogicalType &&
+        (value is num || value is BigInt || operator == FilterOperator.inSet)) {
+      return _matchValue(row.decimalAt(path).unscaled);
+    }
     return _matchValue(actual);
   }
 
@@ -114,7 +141,7 @@ final class ColumnPredicate extends ParquetPredicate {
     }
     final target = value;
     final cmp = _compareValues(actual, target);
-    if (cmp == null) return true;
+    if (cmp == null) return false;
     return switch (operator) {
       FilterOperator.eq => cmp == 0,
       FilterOperator.notEq => cmp != 0,
@@ -217,7 +244,7 @@ int? _compareValues(Object? a, Object? b) {
   if (a is BigInt && b is BigInt) return a.compareTo(b);
   if (a is BigInt && b is int) return a.compareTo(BigInt.from(b));
   if (a is int && b is BigInt) return BigInt.from(a).compareTo(b);
-  if (a is num && b is num) return a.compareTo(b);
+  if (a is num && b is num) return a == b ? 0 : a.compareTo(b);
   if (a is String && b is String) return a.compareTo(b);
   if (a is bool && b is bool) {
     if (a == b) return 0;
@@ -253,112 +280,13 @@ extension ParquetTablePredicate on ParquetTable {
       for (var i = 0; i < numRows; i++)
         if (predicate.matchesRow(ParquetRow(this, i))) i,
     ];
+    if (rows.length == numRows) return this;
     return ParquetTable(
       schema: schema,
-      columns: [for (final column in columns) _take(column, rows)],
+      columns: [for (final column in columns) takeColumnRows(column, rows)],
       numRows: rows.length,
     );
   }
-}
-
-ParquetColumn _take(ParquetColumn column, List<int> rows) {
-  final validity = Validity(rows.length);
-  for (var i = 0; i < rows.length; i++) {
-    if (column.isNull(rows[i])) validity.setNull(i);
-  }
-  if (column is Int32Column) {
-    return Int32Column(
-      name: column.name,
-      values: Int32List.fromList([for (final row in rows) column.values[row]]),
-      validity: validity,
-    );
-  }
-  if (column is Int64Column) {
-    final values = Int64Buffer(rows.length);
-    for (var i = 0; i < rows.length; i++) {
-      final limbs = column.values.getLimbs(rows[i]);
-      values.setLimbs(i, limbs.$1, limbs.$2);
-    }
-    return Int64Column(name: column.name, values: values, validity: validity);
-  }
-  if (column is Float32Column) {
-    return Float32Column(
-      name: column.name,
-      values: Float32List.fromList([
-        for (final row in rows) column.values[row],
-      ]),
-      validity: validity,
-    );
-  }
-  if (column is Float64Column) {
-    return Float64Column(
-      name: column.name,
-      values: Float64List.fromList([
-        for (final row in rows) column.values[row],
-      ]),
-      validity: validity,
-    );
-  }
-  if (column is BooleanColumn) {
-    final bits = Uint8List((rows.length + 7) >> 3);
-    for (var i = 0; i < rows.length; i++) {
-      if (column.getBool(rows[i])) bits[i >> 3] |= 1 << (i & 7);
-    }
-    return BooleanColumn(name: column.name, bits: bits, validity: validity);
-  }
-  if (column is BinaryColumn) {
-    final data = <int>[];
-    final offsets = Uint32List(rows.length + 1);
-    for (var i = 0; i < rows.length; i++) {
-      final row = rows[i];
-      final start = column.offsets[row];
-      final end = column.offsets[row + 1];
-      for (var j = start; j < end; j++) {
-        data.add(column.data[j]);
-      }
-      offsets[i + 1] = data.length;
-    }
-    return BinaryColumn(
-      name: column.name,
-      data: Uint8List.fromList(data),
-      offsets: offsets,
-      validity: validity,
-      isUtf8: column.isUtf8,
-    );
-  }
-  if (column is FixedLenColumn) {
-    final data = <int>[];
-    for (final row in rows) {
-      for (var j = 0; j < column.width; j++) {
-        data.add(column.data[row * column.width + j]);
-      }
-    }
-    return FixedLenColumn(
-      name: column.name,
-      data: Uint8List.fromList(data),
-      width: column.width,
-      validity: validity,
-    );
-  }
-  if (column is Int96Column) {
-    final data = <int>[];
-    for (final row in rows) {
-      for (var j = 0; j < 12; j++) {
-        data.add(column.data[row * 12 + j]);
-      }
-    }
-    return Int96Column(
-      name: column.name,
-      data: Uint8List.fromList(data),
-      validity: validity,
-    );
-  }
-  if (column is NullColumn) {
-    return NullColumn(name: column.name, length: rows.length);
-  }
-  throw ParquetUnsupportedException(
-    'row filtering of ${column.runtimeType} is not supported in v0.1.2',
-  );
 }
 
 final class _Int64Value implements Comparable<_Int64Value> {

@@ -2,7 +2,7 @@
 library;
 
 import 'package:blit/blit.dart' show Bytes;
-import 'package:brotli_neo/compat.dart' as brotli;
+import 'package:brotli_neo/brotli_neo.dart' as brotli;
 
 import '../format/enums.dart';
 import 'codec.dart';
@@ -16,11 +16,12 @@ import 'codec_util.dart';
 /// 239 MiB/s at q5 versus 0.9 MiB/s at q11, and Parquet page sizes are small
 /// enough that the ratio difference rarely pays for it.
 final class BrotliCodec implements CompressionCodec {
-  const BrotliCodec({this.quality = 5});
+  const BrotliCodec({this.quality = 5, this.fastEncoding = false});
 
   /// Brotli encoder quality, 0..9. (10 and 11 are supported by the codec but
   /// deliberately excluded: they are two orders of magnitude slower.)
   final int quality;
+  final bool fastEncoding;
 
   @override
   int get codecId => CompressionType.brotli.value;
@@ -29,11 +30,10 @@ final class BrotliCodec implements CompressionCodec {
   Bytes decode(Bytes input, {required int uncompressedSize}) {
     checkUncompressedSize(uncompressedSize);
     return guardDecode('brotli', () {
-      final out = brotli.brotliDecompress(
+      final out = const brotli.BrotliCodec().decode(
         input.asUint8List(),
-        options: brotli.BrotliDecodeOptions(maxOutputSize: uncompressedSize),
+        expectedLength: uncompressedSize,
       );
-      checkDecodedLength('brotli', out.length, uncompressedSize);
       return ownBytes(out);
     });
   }
@@ -41,13 +41,13 @@ final class BrotliCodec implements CompressionCodec {
   @override
   Bytes encode(Bytes input) => guardEncode('brotli', () {
     RangeError.checkValueInInterval(quality, 0, 9, 'quality');
-    final out = brotli.brotliCompress(
-      input.asUint8List(),
-      options: brotli.BrotliEncodeOptions(
+    final out = brotli.BrotliCodec(
+      fastEncoding: fastEncoding,
+      encodeOptions: brotli.BrotliEncodeOptions(
         quality: quality,
         sizeHint: input.length,
       ),
-    );
+    ).encode(input.asUint8List());
     return ownBytes(out);
   });
 }

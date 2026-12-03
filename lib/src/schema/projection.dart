@@ -26,45 +26,51 @@ final class ProjectedSchema {
 /// path (`struct.a`, `list_int.list.element`). An empty/null list keeps all
 /// columns. Unknown names throw [ParquetFormatException].
 ProjectedSchema projectSchema(ParquetSchema source, List<String>? names) {
-  final selected = <String>{};
   if (names == null || names.isEmpty) {
-    for (final column in source.columns) {
-      selected.add(column.dotPath);
-    }
-  } else {
-    final topLevel = {for (final node in source.root.children) node.name: node};
-    final byPath = {
-      for (final column in source.columns) column.dotPath: column,
-    };
-    for (final name in names) {
-      final top = topLevel[name];
-      if (top != null) {
-        selected.addAll(_leafPaths(top));
-        continue;
-      }
-      final column = byPath[name];
-      if (column == null) {
-        throw ParquetFormatException('no such column: $name');
-      }
-      selected.add(column.dotPath);
-    }
+    return ProjectedSchema(schema: source, sourceColumns: source.columns);
   }
-  if (selected.isEmpty) {
-    throw ParquetFormatException('projection selected no columns');
-  }
+  return projectPaths(source, [
+    for (final name in names)
+      if (source.root.children.any((node) => node.name == name))
+        [name]
+      else
+        name.split('.'),
+  ]);
+}
 
-  // A map always needs both its key and value leaves to reconstruct entries.
-  // If any map leaf is selected, include every leaf under that map.
+/// Resolves paths by segment; literal dots in a field name remain significant.
+ProjectedSchema projectPaths(
+  ParquetSchema source,
+  Iterable<List<String>> paths,
+) {
+  final selected = <int>{};
+  for (final path in paths) {
+    if (path.isEmpty) throw ArgumentError('An empty field path has no column');
+    var node = source.root;
+    for (final segment in path) {
+      node = node.children.firstWhere(
+        (child) => child.name == segment,
+        orElse: () => throw ParquetFormatException('no such column: $path'),
+      );
+    }
+    selected.addAll(_leafIndices(node));
+  }
+  return projectLeaves(source, selected);
+}
+
+ProjectedSchema projectLeaves(ParquetSchema source, Set<int> leaves) {
+  final selected = {...leaves};
   for (final node in _groups(source.root)) {
     if (node.logicalType?.kind != LogicalTypeKind.map) continue;
-    final prefix = '${node.dotPath}.';
-    if (selected.any((path) => path.startsWith(prefix))) {
-      selected.addAll(_leafPaths(node));
-    }
+    final indices = _leafIndices(node);
+    if (indices.any(selected.contains)) selected.addAll(indices);
+  }
+  if (selected.length == source.columns.length) {
+    return ProjectedSchema(schema: source, sourceColumns: source.columns);
   }
 
   bool include(SchemaNode node) {
-    if (node.isLeaf) return selected.contains(node.dotPath);
+    if (node.isLeaf) return selected.contains(node.leafIndex);
     return node.children.any(include);
   }
 
@@ -90,7 +96,7 @@ ProjectedSchema projectSchema(ParquetSchema source, List<String>? names) {
   final projected = ParquetSchema.fromSchemaElements(elements);
   final sourceColumns = <ColumnDescriptor>[
     for (final column in source.columns)
-      if (selected.contains(column.dotPath)) column,
+      if (selected.contains(column.leafIndex)) column,
   ];
   return ProjectedSchema(schema: projected, sourceColumns: sourceColumns);
 }
@@ -104,13 +110,13 @@ Iterable<SchemaNode> _groups(SchemaNode node) sync* {
   }
 }
 
-Iterable<String> _leafPaths(SchemaNode node) sync* {
+Iterable<int> _leafIndices(SchemaNode node) sync* {
   if (node.isLeaf) {
-    yield node.dotPath;
+    yield node.leafIndex!;
     return;
   }
   for (final child in node.children) {
-    yield* _leafPaths(child);
+    yield* _leafIndices(child);
   }
 }
 

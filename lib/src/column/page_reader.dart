@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../compression/registry.dart';
 import '../encodings/alp.dart';
+import '../encodings/bitpacking.dart' show packedByteLength, requiredBits;
 import '../encodings/encoding.dart';
 import '../encodings/levels.dart';
 import '../encodings/rle.dart';
@@ -82,6 +83,17 @@ final class ColumnChunkReader {
     defLevels: null,
     values: _emptyValues(descriptor.physicalType, descriptor.typeLength),
   );
+
+  ReadRange? get range {
+    if (metadata.numValues == 0) return null;
+    final size = metadata.totalCompressedSize;
+    if (size <= 0) {
+      throw ParquetFormatException('Invalid column chunk size $size');
+    }
+    return ReadRange(_startOffset, size);
+  }
+
+  DecodedColumnChunk decodeEmpty() => _emptyChunk();
 
   /// Reads the whole compressed column chunk from [source] and decodes it.
   Future<DecodedColumnChunk> read(ParquetSource source) async {
@@ -166,7 +178,6 @@ final class ColumnChunkReader {
 
     final codec = codecFor(metadata.compression);
     Object? dictionary;
-    final dictIndices = <Int32List>[];
     final valueChunks = <Object>[];
     var totalValues = 0;
     var presentCount = 0;
@@ -248,7 +259,7 @@ final class ColumnChunkReader {
             dataHeader.encoding,
             valueBytes,
             present,
-            dictIndices,
+            dictionary,
             valueChunks,
           );
           totalValues += numValues;
@@ -259,7 +270,9 @@ final class ColumnChunkReader {
           final numValues = dataHeader.numValues;
           final repLength = dataHeader.repetitionLevelsByteLength;
           final defLength = dataHeader.definitionLevelsByteLength;
-          if (repLength + defLength > body.length) {
+          if (repLength < 0 ||
+              defLength < 0 ||
+              repLength + defLength > body.length) {
             throw ParquetFormatException(
               'DATA_PAGE_V2 levels exceed page body in ${descriptor.dotPath}',
             );
@@ -295,6 +308,12 @@ final class ColumnChunkReader {
           }
           // A valid empty v2 data page can have compressed_page_size=0. The
           // spec requires readers not to feed those bytes to the decompressor.
+          if ((!dataHeader.isCompressed || valueBody.isEmpty) &&
+              valueBody.length != uncompressedValueSize) {
+            throw ParquetFormatException(
+              'DATA_PAGE_V2 raw values length differs from its page header',
+            );
+          }
           final valueBytes = dataHeader.isCompressed && valueBody.isNotEmpty
               ? codec.decode(valueBody, uncompressedSize: uncompressedValueSize)
               : valueBody;
@@ -303,7 +322,7 @@ final class ColumnChunkReader {
             dataHeader.encoding,
             valueBytes,
             present,
-            dictIndices,
+            dictionary,
             valueChunks,
           );
           totalValues += numValues;
@@ -325,22 +344,6 @@ final class ColumnChunkReader {
     final Object values;
     if (flatWriter != null) {
       values = flatWriter.finish(presentCount);
-    } else if (dictIndices.isNotEmpty) {
-      if (dictionary == null) {
-        throw ParquetFormatException(
-          'column ${descriptor.dotPath} uses dictionary indices but has no '
-          'dictionary page',
-        );
-      }
-      final indices = concatValueChunks(dictIndices) as Int32List;
-      if (indices.length != presentCount) {
-        throw ParquetFormatException(
-          'column ${descriptor.dotPath} has ${indices.length} dictionary '
-          'indices, expected $presentCount',
-        );
-      }
-      valueChunks.add(materialiseDictionary(dictionary, indices));
-      values = concatValueChunks(valueChunks);
     } else {
       values = valueChunks.isEmpty
           ? _emptyValues(descriptor.physicalType, descriptor.typeLength)
@@ -466,7 +469,9 @@ final class ColumnChunkReader {
     int numValues,
     Encoding encoding,
   ) {
-    final length = reader.readUint32LE();
+    final length = encoding == Encoding.bitPacked
+        ? packedByteLength(requiredBits(maxLevel), numValues)
+        : reader.readUint32LE();
     final levelBytes = reader.readSlice(length);
     return decodeLevels(
       levelBytes,
@@ -495,7 +500,7 @@ final class ColumnChunkReader {
     Encoding encoding,
     Bytes valueBytes,
     int present,
-    List<Int32List> dictIndices,
+    Object? dictionary,
     List<Object> valueChunks,
   ) {
     if (writer != null) {
@@ -513,7 +518,12 @@ final class ColumnChunkReader {
       lengthPrefixedBoolean: true,
     );
     if (decoded is Int32List && isDictionaryEncoding(encoding)) {
-      dictIndices.add(decoded);
+      if (dictionary == null) {
+        throw ParquetFormatException(
+          'dictionary data page precedes its dictionary',
+        );
+      }
+      valueChunks.add(materialiseDictionary(dictionary, decoded));
     } else {
       valueChunks.add(decoded);
     }
@@ -557,11 +567,26 @@ final class ColumnChunkReader {
         );
       case Encoding.deltaLengthByteArray:
       case Encoding.deltaByteArray:
-        return decodeDeltaByteArrayValues(
+        final fixed = descriptor.physicalType == PhysicalType.fixedLenByteArray;
+        if (descriptor.physicalType != PhysicalType.byteArray &&
+            !(fixed && encoding == Encoding.deltaByteArray)) {
+          throw ParquetFormatException('Invalid $encoding for column type');
+        }
+        final values = decodeDeltaByteArrayValues(
           data,
           encoding: encoding,
           expectedCount: count,
         );
+        if (!fixed) return values;
+        final width = descriptor.typeLength!;
+        for (var i = 0; i < count; i++) {
+          if (values.offsets[i + 1] - values.offsets[i] != width) {
+            throw ParquetFormatException(
+              'Invalid fixed-length DELTA_BYTE_ARRAY width',
+            );
+          }
+        }
+        return FixedLenData(values.data, width);
       case Encoding.byteStreamSplit:
         return decodeByteStreamSplitValues(
           data,

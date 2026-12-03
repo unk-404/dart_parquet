@@ -78,22 +78,32 @@ final class LzoCodec implements CompressionCodec {
   }
 
   @override
-  Bytes encode(Bytes input) => guardEncode(
-    'lzo',
-    () => encodeHadoopBlockStream(
-      input,
-      blockSize: encodeBlockSize,
-      compressChunk: _compressChunk,
-    ),
-  );
+  Bytes encode(Bytes input) => guardEncode('lzo', () {
+    if (input.isEmpty) return Bytes.empty;
+    final full = input.length ~/ encodeBlockSize;
+    final remainder = input.length % encodeBlockSize;
+    final size =
+        full * (8 + lzo.Lzo1x.compressBound(encodeBlockSize)) +
+        (remainder == 0 ? 0 : 8 + lzo.Lzo1x.compressBound(remainder));
+    final out = Uint8List(size);
+    final header = ByteData.sublistView(out);
+    var position = 0;
+    for (var offset = 0; offset < input.length; offset += encodeBlockSize) {
+      final count = input.length - offset < encodeBlockSize
+          ? input.length - offset
+          : encodeBlockSize;
+      final block = input.slice(offset, offset + count);
+      final written = _lzo.compressInto(
+        block.asUint8List(),
+        Uint8List.sublistView(out, position + 8),
+      );
+      header.setUint32(position, count, Endian.big);
+      header.setUint32(position + 4, written, Endian.big);
+      position += 8 + written;
+    }
+    return Bytes.view(out, 0, position);
+  });
 
   int _decodeChunk(Bytes chunk, Uint8List destination) =>
       _lzo.decompressInto(chunk.asUint8List(), destination);
-
-  Bytes _compressChunk(Bytes block) {
-    final capacity = lzo.Lzo1x.compressBound(block.length);
-    final output = Uint8List(capacity);
-    final written = _lzo.compressInto(block.asUint8List(), output);
-    return Bytes.view(output, 0, written);
-  }
 }

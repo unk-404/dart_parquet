@@ -76,6 +76,39 @@ void main() {
       }
     });
 
+    test('forced parallel workers enforce the same page CRC policy', () async {
+      final source = readFixtureTable('plain_snappy.parquet');
+      final writer = ParquetWriter(
+        schema: source.schema,
+        options: const ParquetWriterOptions(writeCrc: true),
+      );
+      writer.add(source);
+      writer.add(source);
+      final file = Uint8List.fromList(writer.finish());
+      final chunk = ParquetReader.fromBytes(file).metadata
+          .rowGroup(1)
+          .column(0);
+      final page = readChunkPages(
+        file,
+        chunk,
+      ).firstWhere((p) => p.header.type == PageType.dataPage);
+      file[page.offset +
+              page.headerLength +
+              page.header.compressedPageSize -
+              1] ^=
+          255;
+      final parallel = ParquetReader.fromBytes(
+        file,
+        options: const ParquetReaderOptions(verifyCrc: true, parallelism: 2),
+      );
+      await expectLater(
+        parallel.readTable(),
+        throwsA(
+          predicate((error) => error.toString().contains('CRC mismatch')),
+        ),
+      );
+    });
+
     test('verifying a corrupted page body fails', () {
       final source = readFixtureTable('plain_snappy.parquet');
       final bytes = writeParquetTable(

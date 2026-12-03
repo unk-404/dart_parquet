@@ -70,49 +70,49 @@ group = "Read"
 
 [[row]]
 id = "read read.flat.snappy.mt"
-label = "Read flat · Snappy · isolates"
+label = "Read flat · Snappy · 4 workers"
 value = "value * 3877970"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.flat.zstd.mt"
-label = "Read flat · Zstd · isolates"
+label = "Read flat · Zstd · 4 workers"
 value = "value * 3877970"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.flat.brotli.mt"
-label = "Read flat · Brotli · isolates"
+label = "Read flat · Brotli · 4 workers"
 value = "value * 3877970"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.flat.lz4.mt"
-label = "Read flat · LZ4_RAW · isolates"
+label = "Read flat · LZ4_RAW · 4 workers"
 value = "value * 3877970"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.flat.snappy.projection.i64.mt"
-label = "Projection · i64 · isolates"
+label = "Projection · i64 · 4 workers"
 value = "value * 800000"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.nested.snappy.mt"
-label = "Nested read · Snappy · isolates"
+label = "Nested read · Snappy · 4 workers"
 value = "value * 730900"
 unit = "B/s"
 group = "Read"
 
 [[row]]
 id = "read read.metadata.snappy"
-label = "Metadata parse"
+label = "Footer parse · uncached"
 unit = "ops/s"
 group = "Metadata"
 

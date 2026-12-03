@@ -102,19 +102,24 @@ Int32List decodeRleBitPackedInt32(
   required int bitWidth,
   required int numValues,
 }) {
-  final values = decodeRleBitPacked(
-    data,
-    bitWidth: bitWidth,
-    numValues: numValues,
-  );
+  _validateArgs(bitWidth, numValues);
   final out = Int32List(numValues);
-  for (var i = 0; i < numValues; i++) {
-    out[i] = values[i];
-  }
+  _decodeInto(ByteReader(data), bitWidth, out);
   return out;
 }
 
-void _decodeInto(ByteReader reader, int bitWidth, Uint32List out) {
+Uint8List decodeRleLevels(Bytes data, int width, int count, int maxLevel) {
+  final out = Uint8List(count);
+  _decodeInto(ByteReader(data), width, out, maxLevel: maxLevel);
+  return out;
+}
+
+void _decodeInto(
+  ByteReader reader,
+  int bitWidth,
+  List<int> out, {
+  int? maxLevel,
+}) {
   final numValues = out.length;
   final valueByteWidth = (bitWidth + 7) >>> 3;
   var written = 0;
@@ -143,7 +148,7 @@ void _decodeInto(ByteReader reader, int bitWidth, Uint32List out) {
       final byteStart = reader.position;
       // A bit-packed run always contains whole groups of 8 values and is
       // therefore byte aligned: width * groups bytes.
-      final runBytes = (bitWidth * runValues) >>> 3;
+      final runBytes = bitWidth * (header >>> 1);
       if (byteStart + runBytes > reader.limit) {
         throw ParquetEofException(
           'bit-packed run needs $runBytes bytes at $byteStart but the stream '
@@ -178,6 +183,9 @@ void _decodeInto(ByteReader reader, int bitWidth, Uint32List out) {
       }
       final remaining = numValues - written;
       final take = runLength < remaining ? runLength : remaining;
+      if (maxLevel != null && value > maxLevel) {
+        throw ParquetFormatException('RLE level $value exceeds $maxLevel');
+      }
       out.fillRange(written, written + take, value);
       written += take;
     }

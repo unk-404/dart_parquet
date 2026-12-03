@@ -47,7 +47,7 @@ int packedByteLength(int bitWidth, int numValues) {
   if (numValues < 0) {
     throw ArgumentError.value(numValues, 'numValues', 'must not be negative');
   }
-  return (bitWidth * numValues + 7) >>> 3;
+  return (bitWidth * numValues + 7) ~/ 8;
 }
 
 void _checkBitWidth(int bitWidth, int max) {
@@ -149,7 +149,7 @@ void unpackBitsLSB(
   Bytes data, {
   required int bitWidth,
   required int numValues,
-  required Uint32List out,
+  required List<int> out,
   int outOffset = 0,
 }) {
   _checkBitWidth(bitWidth, 32);
@@ -176,6 +176,31 @@ void unpackBitsLSB(
       'bit-packed stream truncated: need $needed bytes, only ${data.length} '
       'available',
     );
+  }
+  if (bitWidth == 8) {
+    out.setRange(outOffset, outOffset + numValues, data.asUint8List());
+    return;
+  }
+  if (bitWidth == 1 || bitWidth == 2 || bitWidth == 4) {
+    final mask = (1 << bitWidth) - 1;
+    final end = outOffset + numValues;
+    var dst = outOffset;
+    for (var i = 0; dst < end; i++) {
+      final value = data.getUint8Unchecked(i);
+      for (var shift = 0; shift < 8 && dst < end; shift += bitWidth) {
+        out[dst++] = (value >> shift) & mask;
+      }
+    }
+    return;
+  }
+  if (bitWidth == 16 || bitWidth == 32) {
+    final bytes = data.asByteData();
+    for (var i = 0; i < numValues; i++) {
+      out[outOffset + i] = bitWidth == 16
+          ? bytes.getUint16(i * 2, Endian.little)
+          : bytes.getUint32(i * 4, Endian.little);
+    }
+    return;
   }
   var bitOffset = 0;
   for (var i = 0; i < numValues; i++) {
@@ -192,36 +217,13 @@ void unpackBitsLSBInt32(
   required Int32List out,
   int outOffset = 0,
 }) {
-  _checkBitWidth(bitWidth, 32);
-  if (numValues < 0) {
-    throw ArgumentError.value(numValues, 'numValues', 'must not be negative');
-  }
-  if (outOffset < 0 || outOffset + numValues > out.length) {
-    throw RangeError.range(
-      outOffset,
-      0,
-      out.length - numValues,
-      'outOffset',
-      'not enough room in the output buffer',
-    );
-  }
-  if (numValues == 0) return;
-  if (bitWidth == 0) {
-    out.fillRange(outOffset, outOffset + numValues, 0);
-    return;
-  }
-  final needed = packedByteLength(bitWidth, numValues);
-  if (data.length < needed) {
-    throw ParquetEofException(
-      'bit-packed stream truncated: need $needed bytes, only ${data.length} '
-      'available',
-    );
-  }
-  var bitOffset = 0;
-  for (var i = 0; i < numValues; i++) {
-    out[outOffset + i] = readBitsLSB(data, bitOffset, bitWidth);
-    bitOffset += bitWidth;
-  }
+  unpackBitsLSB(
+    data,
+    bitWidth: bitWidth,
+    numValues: numValues,
+    out: out,
+    outOffset: outOffset,
+  );
 }
 
 /// Unpacks [numValues] legacy (`BIT_PACKED`) values, most significant bit
@@ -230,7 +232,7 @@ void unpackBitsMSB(
   Bytes data, {
   required int bitWidth,
   required int numValues,
-  required Uint32List out,
+  required List<int> out,
   int outOffset = 0,
 }) {
   _checkBitWidth(bitWidth, 32);

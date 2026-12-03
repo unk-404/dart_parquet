@@ -22,7 +22,8 @@ import 'package:blit/blit.dart' show Bytes;
 import '../format/enums.dart' show Encoding;
 import '../util/errors.dart';
 import 'bitpacking.dart' show packedByteLength, requiredBits, unpackBitsMSB;
-import 'rle.dart' show decodeRleBitPacked, readRleBitPackedLength;
+import 'rle.dart'
+    show decodeRleLevels, decodeRleBitPacked, readRleBitPackedLength;
 
 /// Decodes [numValues] repetition or definition levels.
 ///
@@ -58,23 +59,15 @@ Uint8List decodeLevels(
   }
 
   final bitWidth = requiredBits(maxLevel);
-  final out = Uint8List(numValues);
-
   if (encoding == Encoding.rle) {
     final payload = lengthPrefix ? _lengthPrefixedPayload(data) : data;
-    final values = decodeRleBitPacked(
-      payload,
-      bitWidth: bitWidth,
-      numValues: numValues,
-    );
-    for (var i = 0; i < numValues; i++) {
-      final value = values[i];
-      if (value > maxLevel) {
-        throw ParquetFormatException(
-          'level $value at index $i exceeds the maximum level $maxLevel',
-        );
+    final out = decodeRleLevels(payload, bitWidth, numValues, maxLevel);
+    if (maxLevel != (1 << bitWidth) - 1) {
+      for (final value in out) {
+        if (value > maxLevel) {
+          throw ParquetFormatException('Level $value exceeds $maxLevel');
+        }
       }
-      out[i] = value;
     }
     return out;
   }
@@ -94,16 +87,12 @@ Uint8List decodeLevels(
     }
     payload = data.slice(0, needed);
   }
-  final values = Uint32List(numValues);
-  unpackBitsMSB(payload, bitWidth: bitWidth, numValues: numValues, out: values);
-  for (var i = 0; i < numValues; i++) {
-    final value = values[i];
+  final out = Uint8List(numValues);
+  unpackBitsMSB(payload, bitWidth: bitWidth, numValues: numValues, out: out);
+  for (final value in out) {
     if (value > maxLevel) {
-      throw ParquetFormatException(
-        'level $value at index $i exceeds the maximum level $maxLevel',
-      );
+      throw ParquetFormatException('Level $value exceeds $maxLevel');
     }
-    out[i] = value;
   }
   return out;
 }

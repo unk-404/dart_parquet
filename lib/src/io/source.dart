@@ -7,7 +7,9 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:blit/blit.dart' show Bytes;
+import 'package:blit/blit.dart' show Bytes, ReadRange;
+
+export 'package:blit/blit.dart' show ReadRange;
 
 /// Asynchronous random-access source. `read` returns exactly [length] bytes or
 /// throws if the range is out of bounds / short.
@@ -54,6 +56,11 @@ class SyncSourceAdapter implements ParquetSource {
 /// buffer per offset, in the same order, each exactly [length] bytes.
 abstract interface class BatchedParquetSource {
   Future<List<Bytes>> readMany(List<int> offsets, int length);
+}
+
+/// Reads variable-size ranges in input order, returning exactly the requested bytes.
+abstract interface class ParquetRangeSource implements ParquetSource {
+  Future<List<Bytes>> readRanges(List<ReadRange> ranges);
 }
 
 /// In-memory source. Zero-copy reads over the given [Bytes].

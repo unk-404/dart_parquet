@@ -19,7 +19,7 @@
 //! - The metadata benchmark only parses the footer (no page decode), matching
 //!   `ParquetReader.fromBytes(bytes).metadata`.
 //! - `--threads N` (N > 1) adds `.mt` rows that split row groups over `N`
-//!   scoped OS threads. Dart v0.1.1 has no parallel reader yet, so these rows
+//!   scoped OS threads. CI also requests four Dart isolate workers. These rows
 //!   are opt-in and are not emitted with the default `--threads 1`.
 //! - Write rows mirror the Dart writer suite: the source table is decoded once
 //!   outside timing, then every iteration writes the full table to a fresh

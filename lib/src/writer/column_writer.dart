@@ -198,12 +198,7 @@ ColumnChunkWriteResult writeLeafChunk(
     final pageStats = (options.writeStatistics || options.writePageIndex)
         ? source != null
               ? _computeColumnStats(source, range.start, range.end, descriptor)
-              : _computeStats(
-                  pageValues!,
-                  type,
-                  nullCount: nullCount,
-                  unsigned: _isUnsigned(descriptor),
-                )
+              : _computeStats(pageValues!, descriptor, nullCount: nullCount)
         : null;
     if (pageStats != null) pageStatsList.add(pageStats);
     final pageStatsMap = pageStats == null || !options.writeStatistics
@@ -249,17 +244,22 @@ ColumnChunkWriteResult writeLeafChunk(
               leaf.defs.sublist(range.start, range.end),
               defBits,
             );
-      final compressedValues = codec.encode(Bytes.fromUint8List(valueBytes));
+      final raw = Bytes.fromUint8List(valueBytes);
+      final compressedValues = codec.encode(raw);
+      final isCompressed =
+          !options.storeIncompressiblePages ||
+          compressedValues.length < raw.length;
       final writer = ByteWriter()
         ..writeUint8List(repBytes)
         ..writeUint8List(defBytes)
-        ..writeBytes(compressedValues);
+        ..writeBytes(isCompressed ? compressedValues : raw);
       final pageBody = writer.bytes.asUint8List();
       header = _dataPageV2Header(
         uncompressedSize: repBytes.length + defBytes.length + valueBytes.length,
         compressedSize: pageBody.length,
         numValues: range.end - range.start,
         numNulls: nullCount,
+        isCompressed: isCompressed,
         numRows: rowsInPage,
         encoding: valueEncoding,
         definitionLevelsByteLength: defBytes.length,
@@ -461,7 +461,7 @@ int _compareBounds(ColumnDescriptor descriptor, Uint8List a, Uint8List b) {
       return a[0].compareTo(b[0]);
     case PhysicalType.byteArray:
     case PhysicalType.fixedLenByteArray:
-      return _compareBytes(a, b);
+      return _compareBinaryBounds(descriptor, a, b);
     case PhysicalType.int96:
       // INT96 never produces a ColumnIndex.
       return 0;
@@ -547,6 +547,7 @@ Bytes _dataPageV2Header({
   required int compressedSize,
   required int numValues,
   required int numNulls,
+  required bool isCompressed,
   required int numRows,
   required Encoding encoding,
   required int definitionLevelsByteLength,
@@ -561,7 +562,7 @@ Bytes _dataPageV2Header({
     4: ThriftI32(encoding.value),
     5: ThriftI32(definitionLevelsByteLength),
     6: ThriftI32(repetitionLevelsByteLength),
-    7: true,
+    7: isCompressed,
   };
   if (statistics != null) dataHeader[8] = statistics;
   final writer = ThriftCompactWriter();
@@ -730,20 +731,19 @@ _ColumnStatistics _computeColumnStats(
 ) {
   final type = descriptor.physicalType;
   final unsigned = _isUnsigned(descriptor);
+  if (start == end) return _ColumnStatistics(nullCount: 0);
   switch (type) {
     case PhysicalType.boolean:
       final values = (column as BooleanColumn).getBool;
-      var anyFalse = false;
-      for (var i = start; i < end; i++) {
-        if (!values(i)) {
-          anyFalse = true;
-          break;
-        }
+      final first = values(start);
+      var mixed = false;
+      for (var i = start + 1; i < end && !mixed; i++) {
+        mixed = values(i) != first;
       }
       return _ColumnStatistics(
         nullCount: 0,
-        min: Uint8List.fromList([anyFalse ? 0 : 1]),
-        max: Uint8List.fromList([1]),
+        min: Uint8List.fromList([first && !mixed ? 1 : 0]),
+        max: Uint8List.fromList([first || mixed ? 1 : 0]),
       );
     case PhysicalType.int32:
       final values = (column as Int32Column).values;
@@ -784,8 +784,8 @@ _ColumnStatistics _computeColumnStats(
         final v = values[i];
         if (v.isNaN) continue;
         saw = true;
-        if (v < min) min = v;
-        if (v > max) max = v;
+        if (v.compareTo(min) < 0) min = v;
+        if (v.compareTo(max) > 0) max = v;
       }
       if (!saw) return _ColumnStatistics(nullCount: 0);
       return _ColumnStatistics(
@@ -802,8 +802,8 @@ _ColumnStatistics _computeColumnStats(
         final v = values[i];
         if (v.isNaN) continue;
         saw = true;
-        if (v < min) min = v;
-        if (v > max) max = v;
+        if (v.compareTo(min) < 0) min = v;
+        if (v.compareTo(max) > 0) max = v;
       }
       if (!saw) return _ColumnStatistics(nullCount: 0);
       return _ColumnStatistics(
@@ -813,13 +813,28 @@ _ColumnStatistics _computeColumnStats(
       );
     case PhysicalType.byteArray:
       final binary = column as BinaryColumn;
+      final decimal = descriptor.logicalType?.kind == LogicalTypeKind.decimal;
       var minIndex = start;
       var maxIndex = start;
       for (var i = start + 1; i < end; i++) {
-        if (_compareBinaryRange(binary.data, binary.offsets, i, minIndex) < 0) {
+        if (_compareBinaryRange(
+              binary.data,
+              binary.offsets,
+              i,
+              minIndex,
+              decimal,
+            ) <
+            0) {
           minIndex = i;
         }
-        if (_compareBinaryRange(binary.data, binary.offsets, i, maxIndex) > 0) {
+        if (_compareBinaryRange(
+              binary.data,
+              binary.offsets,
+              i,
+              maxIndex,
+              decimal,
+            ) >
+            0) {
           maxIndex = i;
         }
       }
@@ -842,13 +857,26 @@ _ColumnStatistics _computeColumnStats(
       );
     case PhysicalType.fixedLenByteArray:
       final fixed = column as FixedLenColumn;
+      final decimal = descriptor.logicalType?.kind == LogicalTypeKind.decimal;
       final width = fixed.width;
       var minIndex = start;
       var maxIndex = start;
       for (var i = start + 1; i < end; i++) {
-        final diffMin = _compareFixedRange(fixed.data, width, i, minIndex);
+        final diffMin = _compareFixedRange(
+          fixed.data,
+          width,
+          i,
+          minIndex,
+          decimal,
+        );
         if (diffMin < 0) minIndex = i;
-        final diffMax = _compareFixedRange(fixed.data, width, i, maxIndex);
+        final diffMax = _compareFixedRange(
+          fixed.data,
+          width,
+          i,
+          maxIndex,
+          decimal,
+        );
         if (diffMax > 0) maxIndex = i;
       }
       return _ColumnStatistics(
@@ -870,7 +898,23 @@ _ColumnStatistics _computeColumnStats(
 }
 
 /// Compares two BYTE_ARRAY slots without allocating slice views.
-int _compareBinaryRange(Uint8List data, Uint32List offsets, int a, int b) {
+int _compareBinaryRange(
+  Uint8List data,
+  Uint32List offsets,
+  int a,
+  int b,
+  bool decimal,
+) {
+  if (decimal) {
+    return _compareDecimal(
+      data,
+      offsets[a],
+      offsets[a + 1],
+      data,
+      offsets[b],
+      offsets[b + 1],
+    );
+  }
   var aPos = offsets[a];
   var bPos = offsets[b];
   final aEnd = offsets[a + 1];
@@ -887,7 +931,17 @@ int _compareBinaryRange(Uint8List data, Uint32List offsets, int a, int b) {
 }
 
 /// Compares two fixed-width slots without allocating slice views.
-int _compareFixedRange(Uint8List data, int width, int a, int b) {
+int _compareFixedRange(Uint8List data, int width, int a, int b, bool decimal) {
+  if (decimal) {
+    return _compareDecimal(
+      data,
+      a * width,
+      (a + 1) * width,
+      data,
+      b * width,
+      (b + 1) * width,
+    );
+  }
   var aPos = a * width;
   var bPos = b * width;
   final end = aPos + width;
@@ -956,11 +1010,12 @@ _ColumnStatistics _mergePageStats(
 
 _ColumnStatistics _computeStats(
   List<Object?> values,
-  PhysicalType type, {
+  ColumnDescriptor descriptor, {
   required int nullCount,
-  bool unsigned = false,
   int? distinctCount,
 }) {
+  final type = descriptor.physicalType;
+  final unsigned = _isUnsigned(descriptor);
   if (values.isEmpty) {
     return _ColumnStatistics(
       nullCount: nullCount,
@@ -969,17 +1024,12 @@ _ColumnStatistics _computeStats(
   }
   switch (type) {
     case PhysicalType.boolean:
-      var anyFalse = false;
-      for (final value in values) {
-        if (!(value as bool)) {
-          anyFalse = true;
-          break;
-        }
-      }
+      final first = values.first as bool;
+      final mixed = values.any((value) => value != first);
       return _ColumnStatistics(
         nullCount: nullCount,
-        min: Uint8List.fromList([anyFalse ? 0 : 1]),
-        max: Uint8List.fromList([1]),
+        min: Uint8List.fromList([first && !mixed ? 1 : 0]),
+        max: Uint8List.fromList([first || mixed ? 1 : 0]),
         distinctCount: distinctCount,
       );
     case PhysicalType.int32:
@@ -1019,8 +1069,8 @@ _ColumnStatistics _computeStats(
         final v = value as double;
         if (v.isNaN) continue;
         sawValue = true;
-        if (v < min) min = v;
-        if (v > max) max = v;
+        if (v.compareTo(min) < 0) min = v;
+        if (v.compareTo(max) > 0) max = v;
       }
       if (!sawValue) {
         // A page that is entirely NaN has no meaningful min/max.
@@ -1041,8 +1091,8 @@ _ColumnStatistics _computeStats(
       var max = min;
       for (var i = 1; i < values.length; i++) {
         final v = values[i] as Uint8List;
-        if (_compareBytes(v, min) < 0) min = v;
-        if (_compareBytes(v, max) > 0) max = v;
+        if (_compareBinaryBounds(descriptor, v, min) < 0) min = v;
+        if (_compareBinaryBounds(descriptor, v, max) > 0) max = v;
       }
       return _ColumnStatistics(
         nullCount: nullCount,
@@ -1057,6 +1107,35 @@ _ColumnStatistics _computeStats(
         distinctCount: distinctCount,
       );
   }
+}
+
+int _compareBinaryBounds(
+  ColumnDescriptor descriptor,
+  Uint8List a,
+  Uint8List b,
+) => descriptor.logicalType?.kind == LogicalTypeKind.decimal
+    ? _compareDecimal(a, 0, a.length, b, 0, b.length)
+    : _compareBytes(a, b);
+
+// Signed big-endian two's-complement integers, including redundant sign bytes.
+int _compareDecimal(Uint8List a, int ai, int ae, Uint8List b, int bi, int be) {
+  if (ai == ae || bi == be) throw ArgumentError('Empty DECIMAL representation');
+  final negative = a[ai] >= 128;
+  if (negative != (b[bi] >= 128)) return negative ? -1 : 1;
+  final pad = negative ? 255 : 0;
+  while (ai + 1 < ae && a[ai] == pad && (a[ai + 1] >= 128) == negative) {
+    ai++;
+  }
+  while (bi + 1 < be && b[bi] == pad && (b[bi + 1] >= 128) == negative) {
+    bi++;
+  }
+  final length = (ae - ai).compareTo(be - bi);
+  if (length != 0) return negative ? -length : length;
+  while (ai < ae) {
+    final diff = a[ai++] - b[bi++];
+    if (diff != 0) return diff;
+  }
+  return 0;
 }
 
 int _compareInt32(int a, int b, bool unsigned) {

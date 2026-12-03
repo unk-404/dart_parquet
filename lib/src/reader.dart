@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'column/page_reader.dart';
 import 'format/footer.dart';
+import 'format/logical_type.dart' show TimeUnit, TimestampLogicalType;
 import 'io/source.dart';
 import 'metadata/metadata.dart';
 import 'parallel/isolate_runner.dart';
@@ -14,11 +15,15 @@ import 'schema/projection.dart';
 import 'table/column.dart';
 import 'table/nested_assembler.dart';
 import 'table/record_batch.dart';
+import 'table/selection.dart';
 import 'table/table.dart';
 import 'feature.dart';
 import 'table/table_concat.dart';
 import 'util/errors.dart';
+import 'util/bytes.dart' show Bytes;
 import 'parallel/worker_pool.dart';
+
+part 'scan.dart';
 
 /// Predicate over row-group metadata used for statistics pruning.
 typedef RowGroupFilter = bool Function(RowGroupMetaData rowGroup);
@@ -157,8 +162,20 @@ final class ParquetReader {
         'readRowGroup()',
       );
     }
+    return _readProjectedSync(
+      index,
+      projectSchema(schema, columns ?? options.columns),
+      maxRows,
+    );
+  }
+
+  ParquetTable _readProjectedSync(
+    int index,
+    ProjectedSchema projection,
+    int? maxRows,
+  ) {
+    final source = _sync!;
     final rowGroup = metadata.rowGroup(index);
-    final projection = projectSchema(schema, columns ?? options.columns);
     final leaves = <int, DecodedColumnChunk>{};
     for (var i = 0; i < projection.sourceColumns.length; i++) {
       final descriptor = projection.sourceColumns[i];
@@ -189,18 +206,67 @@ final class ParquetReader {
     List<String>? columns,
     int? maxRows,
   }) async {
+    return _readProjected(
+      index,
+      projectSchema(schema, columns ?? options.columns),
+      maxRows,
+    );
+  }
+
+  Future<ParquetTable> _readProjected(
+    int index,
+    ProjectedSchema projection,
+    int? maxRows,
+  ) async {
+    if (_sync != null) return _readProjectedSync(index, projection, maxRows);
     final rowGroup = metadata.rowGroup(index);
-    final source = _async ?? SyncSourceAdapter(_sync!);
-    final projection = projectSchema(schema, columns ?? options.columns);
+    final source = _async!;
     final leaves = <int, DecodedColumnChunk>{};
-    for (var i = 0; i < projection.sourceColumns.length; i++) {
-      final descriptor = projection.sourceColumns[i];
-      final chunk = rowGroup.column(descriptor.leafIndex);
-      leaves[i] = await ColumnChunkReader(
-        chunk,
-        descriptor,
-        verifyCrc: options.verifyCrc,
-      ).read(source);
+    final readers = [
+      for (final column in projection.sourceColumns)
+        ColumnChunkReader(
+          rowGroup.column(column.leafIndex),
+          column,
+          verifyCrc: options.verifyCrc,
+        ),
+    ];
+    if (source is ParquetRangeSource) {
+      for (var start = 0; start < readers.length;) {
+        final ranges = <ReadRange>[];
+        final indices = <int>[];
+        var bytes = 0;
+        while (start < readers.length && ranges.length < 32) {
+          final range = readers[start].range;
+          if (range != null &&
+              ranges.isNotEmpty &&
+              bytes + range.length > (8 << 20)) {
+            break;
+          }
+          if (range == null) {
+            leaves[start] = readers[start].decodeEmpty();
+          } else {
+            ranges.add(range);
+            indices.add(start);
+            bytes += range.length;
+          }
+          start++;
+        }
+        if (ranges.isEmpty) continue;
+        final chunks = await source.readRanges(ranges);
+        if (chunks.length != ranges.length) {
+          throw ParquetEofException('Incomplete batch read');
+        }
+        for (var i = 0; i < chunks.length; i++) {
+          if (chunks[i].length != ranges[i].length) {
+            throw ParquetEofException('Short column chunk read');
+          }
+          leaves[indices[i]] = readers[indices[i]].decode(chunks[i]);
+        }
+      }
+    } else {
+      for (var i = 0; i < readers.length; i++) {
+        leaves[i] = await readers[i].read(source);
+      }
     }
     final out = <ParquetColumn>[
       for (final node in projection.schema.root.children)
@@ -272,22 +338,18 @@ final class ParquetReader {
               (typed?.mayMatch(group) ?? true) &&
               (rowFilter?.call(group) ?? true);
     final projection = projectSchema(schema, columns ?? options.columns);
+    final plan = _ScanPlan(schema, projection, typed);
     final tables = <ParquetTable>[];
     var remaining = maxRows ?? options.maxRows;
     for (var i = 0; i < numRowGroups; i++) {
       if (remaining != null && remaining <= 0) break;
       final group = metadata.rowGroup(i);
       if (filter != null && !filter(group)) continue;
-      final table = readRowGroupSync(
-        i,
-        columns: columns ?? options.columns,
-        maxRows: remaining,
-      );
-      tables.add(table);
+      final table = _readProjectedSync(i, plan.physical, remaining);
+      tables.add(plan.apply(table));
       if (remaining != null) remaining -= table.numRows;
     }
-    final table = concatTables(projection.schema, tables);
-    return typed == null ? table : table.filterRows(typed);
+    return concatTables(projection.schema, tables);
   }
 
   /// Reads all row groups asynchronously and concatenates their columns.
@@ -305,6 +367,7 @@ final class ParquetReader {
               (typed?.mayMatch(group) ?? true) &&
               (rowFilter?.call(group) ?? true);
     final projection = projectSchema(schema, columns ?? options.columns);
+    final plan = _ScanPlan(schema, projection, typed);
     final totalLimit = maxRows ?? options.maxRows;
     final bytes = _bytes;
     final requested = options.parallelism;
@@ -312,7 +375,7 @@ final class ParquetReader {
         totalLimit == null &&
         (requested == null || requested != 1) &&
         numRowGroups > 1 &&
-        bytes.length >= (1 << 20)) {
+        ((requested != null && requested > 1) || bytes.length >= (1 << 20))) {
       final indices = <int>[
         for (var i = 0; i < numRowGroups; i++)
           if (filter == null || filter(metadata.rowGroup(i))) i,
@@ -323,10 +386,8 @@ final class ParquetReader {
         return _readTableParallel(
           bytes,
           indices,
-          columns ?? options.columns,
-          projection.schema,
+          plan,
           workers < indices.length ? workers : indices.length,
-          typed,
         );
       }
     }
@@ -336,26 +397,21 @@ final class ParquetReader {
       if (remaining != null && remaining <= 0) break;
       final group = metadata.rowGroup(i);
       if (filter != null && !filter(group)) continue;
-      final table = await readRowGroup(
-        i,
-        columns: columns ?? options.columns,
-        maxRows: remaining,
-      );
-      tables.add(table);
+      final table = await _readProjected(i, plan.physical, remaining);
+      tables.add(plan.apply(table));
       if (remaining != null) remaining -= table.numRows;
     }
-    final table = concatTables(projection.schema, tables);
-    return typed == null ? table : table.filterRows(typed);
+    return concatTables(projection.schema, tables);
   }
 
   Future<ParquetTable> _readTableParallel(
     Uint8List bytes,
     List<int> indices,
-    List<String>? columns,
-    ParquetSchema projectionSchema,
+    _ScanPlan plan,
     int workers,
-    ParquetPredicate? predicate,
   ) async {
+    final verifyCrc = options.verifyCrc;
+    final leaves = {for (final c in plan.physical.sourceColumns) c.leafIndex};
     final pool = await WorkerPool.start(workers: workers);
     try {
       final tables = <ParquetTable>[];
@@ -368,15 +424,21 @@ final class ParquetReader {
             () {
               final reader = ParquetReader.fromBytes(
                 bytes,
-                options: ParquetReaderOptions(columns: columns, parallelism: 1),
+                options: ParquetReaderOptions(
+                  verifyCrc: verifyCrc,
+                  parallelism: 1,
+                ),
               );
-              return reader.readRowGroupSync(indices[i]);
+              return reader._readProjectedSync(
+                indices[i],
+                projectLeaves(reader.schema, leaves),
+                null,
+              );
             },
         ]);
-        tables.addAll(batch);
+        tables.addAll(batch.map(plan.apply));
       }
-      final table = concatTables(projectionSchema, tables);
-      return predicate == null ? table : table.filterRows(predicate);
+      return concatTables(plan.output.schema, tables);
     } finally {
       await pool.close();
     }
@@ -400,26 +462,29 @@ final class ParquetReader {
         : (RowGroupMetaData group) =>
               (typed?.mayMatch(group) ?? true) &&
               (rowFilter?.call(group) ?? true);
+    final plan = _ScanPlan(
+      schema,
+      projectSchema(schema, columns ?? options.columns),
+      typed,
+    );
     var remaining = maxRows ?? options.maxRows;
     for (var i = 0; i < numRowGroups; i++) {
       if (remaining != null && remaining <= 0) break;
       final group = metadata.rowGroup(i);
       if (filter != null && !filter(group)) continue;
-      var table = await readRowGroup(
-        i,
-        columns: columns ?? options.columns,
-        maxRows: remaining,
-      );
+      final table = await _readProjected(i, plan.physical, remaining);
       if (remaining != null) remaining -= table.numRows;
-      if (typed != null) table = table.filterRows(typed);
-      yield table;
+      yield plan.apply(table);
     }
   }
 
-  void close() {
+  Future<void>? _closing;
+
+  /// Waits for the source to close. All callers observe the same result.
+  Future<void> close() => _closing ??= Future.sync(() {
     _sync?.close();
-    _async?.close();
-  }
+    return _async?.close();
+  });
 }
 
 Footer _readFooterSync(SyncParquetSource source) {
@@ -452,7 +517,28 @@ Future<Footer> _readFooterAsync(ParquetSource source) async {
   if (length < 8) {
     throw ParquetFormatException('file is too short for Parquet: $length');
   }
-  final header = await source.read(0, 4);
+  // A bounded tail read usually contains both the footer and trailer. A local
+  // scalar source still reads the exact byte counts with no scan-ahead.
+  Bytes? tail;
+  late final Bytes header;
+  if (source is ParquetRangeSource) {
+    final count = length < 16384 ? length : 16384;
+    if (count == length) {
+      tail = await source.read(0, count);
+      header = tail.slice(0, 4);
+    } else {
+      final pair = await source.readRanges([
+        const ReadRange(0, 4),
+        ReadRange(length - count, count),
+      ]);
+      if (pair.length != 2 || pair[0].length != 4 || pair[1].length != count)
+        throw ParquetEofException('Incomplete footer ranges');
+      header = pair[0];
+      tail = pair[1];
+    }
+  } else {
+    header = await source.read(0, 4);
+  }
   final magic = String.fromCharCodes(header.asUint8List());
   if (magic == parquetEncryptedMagic) {
     throw ParquetUnsupportedFeatureException(
@@ -463,10 +549,14 @@ Future<Footer> _readFooterAsync(ParquetSource source) async {
   if (magic != parquetMagic) {
     throw ParquetFormatException('bad Parquet magic: "$magic"');
   }
-  final trailer = await source.read(length - 8, 8);
+  final trailer =
+      tail?.slice(tail.length - 8) ?? await source.read(length - 8, 8);
   final footerLength = readFooterLength(trailer);
   if (footerLength <= 0 || footerLength + 8 > length) {
     throw ParquetFormatException('invalid footer length $footerLength');
+  }
+  if (tail != null && footerLength + 8 <= tail.length) {
+    return parseFooter(tail.slice(tail.length - 8 - footerLength));
   }
   final footerBytes = await source.read(
     length - 8 - footerLength,

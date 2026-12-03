@@ -4,9 +4,7 @@ library;
 import 'dart:js_interop';
 
 import 'package:blit/blit.dart' show BlitFile;
-import 'package:blit/blit_web.dart' as bw;
-// ignore: implementation_imports
-import 'package:blit/src/io/web/web.dart' as web;
+import 'package:blit/web.dart' as bw;
 
 Future<BlitFile> openBlobBytesFileWeb(
   Object blob, {
@@ -25,6 +23,6 @@ Future<BlitFile> openIdbBytesFileWeb(
   create: create,
   readOnly: readOnly,
   chunkSize: chunkSize,
-  databaseName: databaseName ?? web.kIdbDatabaseName,
-  storeName: storeName ?? web.kIdbStoreName,
+  databaseName: databaseName ?? bw.kIdbDatabaseName,
+  storeName: storeName ?? bw.kIdbStoreName,
 );

@@ -14,7 +14,7 @@ import 'blit_web.dart';
 import 'source.dart';
 
 /// Asynchronous [ParquetSource] over a blit [BlitFile].
-final class BlitSource implements ParquetSource {
+final class BlitSource implements ParquetRangeSource {
   BlitSource(this.file);
 
   /// Opens [path] with blit's platform backend.
@@ -73,14 +73,15 @@ final class BlitSource implements ParquetSource {
   final BlitFile file;
 
   @override
-  Future<int> get length => file.length;
+  Future<int> get length => _length ??= file.length;
+  Future<int>? _length;
 
   @override
   Future<Bytes> read(int offset, int length) async {
     if (offset < 0 || length < 0) {
       throw RangeError.range(offset, 0, null, 'offset');
     }
-    final fileLength = await file.length;
+    final fileLength = await this.length;
     RangeError.checkValidRange(offset, offset + length, fileLength);
     if (length == 0) return Bytes.empty;
 
@@ -92,6 +93,25 @@ final class BlitSource implements ParquetSource {
       );
     }
     return bytes;
+  }
+
+  @override
+  Future<List<Bytes>> readRanges(List<ReadRange> ranges) async {
+    final size = await length;
+    for (final range in ranges) {
+      RangeError.checkValidRange(
+        range.offset,
+        range.offset + range.length,
+        size,
+      );
+    }
+    final result = await file.readRanges(ranges);
+    for (var i = 0; i < ranges.length; i++) {
+      if (result[i].length != ranges[i].length) {
+        throw ParquetEofException('Short column range at index $i');
+      }
+    }
+    return result;
   }
 
   @override

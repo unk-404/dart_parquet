@@ -5,7 +5,6 @@ import 'package:blit/blit.dart' show Bytes;
 import 'package:snappy_neo/snappy_neo.dart' as snappy;
 
 import '../format/enums.dart';
-import '../util/errors.dart';
 import 'codec.dart';
 import 'codec_util.dart';
 
@@ -25,15 +24,10 @@ final class SnappyCodec implements CompressionCodec {
   Bytes decode(Bytes input, {required int uncompressedSize}) {
     checkUncompressedSize(uncompressedSize);
     return guardDecode('snappy', () {
-      final declared = snappy.Snappy.uncompressedLength(input.asUint8List());
-      if (declared != uncompressedSize) {
-        throw ParquetFormatException(
-          'snappy block declares $declared uncompressed bytes, '
-          'page header declares $uncompressedSize',
-        );
-      }
-      final out = snappy.Snappy.decompress(input.asUint8List());
-      checkDecodedLength('snappy', out.length, uncompressedSize);
+      final out = const snappy.SnappyBlockCodec().decode(
+        input.asUint8List(),
+        expectedLength: uncompressedSize,
+      );
       return ownBytes(out);
     });
   }
@@ -41,6 +35,6 @@ final class SnappyCodec implements CompressionCodec {
   @override
   Bytes encode(Bytes input) => guardEncode(
     'snappy',
-    () => ownBytes(snappy.Snappy.compress(input.asUint8List())),
+    () => ownBytes(const snappy.SnappyBlockCodec().encode(input.asUint8List())),
   );
 }

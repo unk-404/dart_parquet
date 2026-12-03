@@ -15,8 +15,7 @@
 library;
 
 import 'package:blit/blit.dart' show Bytes;
-// ignore: implementation_imports
-import 'package:blit/src/io/native/isolate_pool.dart' as blit_pool;
+import 'package:blit/native.dart' as blit_pool;
 
 import '../util/errors.dart';
 import 'source.dart';

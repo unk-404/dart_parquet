@@ -11,6 +11,8 @@
 /// ```
 library;
 
+export 'src/facade.dart';
+export 'src/row_adapter.dart';
 export 'src/format/enums.dart'
     show
         BoundaryOrder,

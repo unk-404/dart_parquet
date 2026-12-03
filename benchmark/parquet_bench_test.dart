@@ -66,7 +66,9 @@ void main() {
     );
     benchmark(
       'read.metadata.snappy',
-      () => ParquetReader.fromBytes(flatSnappy).metadata,
+      () =>
+          ParquetReader.fromSyncSource(MemorySource.fromUint8List(flatSnappy))
+              .metadata,
       minDuration: const Duration(seconds: 2),
       minSamples: 10,
     );

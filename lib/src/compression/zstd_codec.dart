@@ -1,8 +1,6 @@
 /// The ZSTD Parquet codec (Zstandard frames).
 library;
 
-import 'dart:typed_data';
-
 import 'package:blit/blit.dart' show Bytes;
 import 'package:zstd_neo/zstd_neo.dart' as zstd;
 
@@ -17,6 +15,8 @@ import 'codec_util.dart';
 /// decoder also rejects frames whose declared window is implausibly large.
 final class ZstdCodec implements CompressionCodec {
   const ZstdCodec({this.level = 3});
+  static final _decoder = const zstd.ZstdCodec().openSession();
+  static final _encoders = <int, zstd.ByteCodecSession>{};
 
   /// Compression level ([encode] only), 1..19.
   final int level;
@@ -28,9 +28,10 @@ final class ZstdCodec implements CompressionCodec {
   Bytes decode(Bytes input, {required int uncompressedSize}) {
     checkUncompressedSize(uncompressedSize);
     return guardDecode('zstd', () {
-      final codec = zstd.ZstdCodec(maxOutputSize: uncompressedSize);
-      final out = codec.decompress(input.asUint8List());
-      checkDecodedLength('zstd', out.length, uncompressedSize);
+      final out = _decoder.decode(
+        input.asUint8List(),
+        expectedLength: uncompressedSize,
+      );
       return ownBytes(out);
     });
   }
@@ -38,8 +39,11 @@ final class ZstdCodec implements CompressionCodec {
   @override
   Bytes encode(Bytes input) => guardEncode('zstd', () {
     RangeError.checkValueInInterval(level, 1, 19, 'level');
-    final Uint8List out = zstd.ZstdCodec(level: level)
-        .compress(input.asUint8List());
+    final encoder = _encoders.putIfAbsent(
+      level,
+      () => zstd.ZstdCodec(level: level).openSession(),
+    );
+    final out = encoder.encode(input.asUint8List());
     return ownBytes(out);
   });
 }

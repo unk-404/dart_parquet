@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, v3-api-performance]
   pull_request:
   workflow_dispatch:
 
@@ -39,18 +39,19 @@ jobs:
           dart test -j 4 -p chrome
           test/unit/compression_test.dart
           test/unit/encodings_test.dart
+          test/unit/v3_portable_test.dart
           test/web
       - name: Wasm tests
         if: matrix.os == 'ubuntu-latest'
         env:
           CHROME_EXECUTABLE: /usr/bin/google-chrome
-        run: dart test -j 4 -p chrome -c dart2wasm test/wasm
+        run: dart test -j 4 -p chrome -c dart2wasm test/wasm test/unit/v3_portable_test.dart
 
   benchmark:
     name: benchmark
     needs: test
     if: >-
-      github.ref == 'refs/heads/master' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/v3-api-performance') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -108,5 +109,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/benchmarks.svg
           git commit -m "chore(bench): refresh chart [skip ci]"
-          git pull --rebase origin master
-          git push origin HEAD:master
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
