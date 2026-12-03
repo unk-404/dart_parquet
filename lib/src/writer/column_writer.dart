@@ -932,18 +932,14 @@ int _compareBinaryRange(
 
 /// Compares two fixed-width slots without allocating slice views.
 int _compareFixedRange(Uint8List data, int width, int a, int b, bool decimal) {
-  if (decimal) {
-    return _compareDecimal(
-      data,
-      a * width,
-      (a + 1) * width,
-      data,
-      b * width,
-      (b + 1) * width,
-    );
-  }
   var aPos = a * width;
   var bPos = b * width;
+  // Equal-width two's complement sorts lexicographically after flipping
+  // the sign bit of the first byte.
+  if (decimal) {
+    final first = (data[aPos] ^ 128) - (data[bPos] ^ 128);
+    if (first != 0) return first;
+  }
   final end = aPos + width;
   while (aPos < end) {
     final diff = data[aPos++] - data[bPos++];

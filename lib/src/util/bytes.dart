@@ -47,9 +47,7 @@ final class ByteReader {
 
   Uint8List readUint8List(int length) {
     _need(length);
-    final out = Uint8List.fromList(
-      bytes.asUint8List().sublist(position, position + length),
-    );
+    final out = bytes.asUint8List().sublist(position, position + length);
     position += length;
     return out;
   }
@@ -66,17 +64,14 @@ final class ByteReader {
     _need(2);
     final i = position;
     position += 2;
-    final b = bytes.asUint8List();
-    return b[i] | (b[i + 1] << 8);
+    return bytes.getUint16Unchecked(i, endian: Endian.little);
   }
 
   int readUint32LE() {
     _need(4);
     final i = position;
     position += 4;
-    final b = bytes.asUint8List();
-    return (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) &
-        _mask32;
+    return bytes.getUint32Unchecked(i, endian: Endian.little) & _mask32;
   }
 
   int readInt32LE() {

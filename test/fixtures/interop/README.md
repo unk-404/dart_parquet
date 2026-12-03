@@ -53,7 +53,7 @@ matrix and reproduction steps. Highlights:
 | compression / framing | Snappy, gzip (incl. concatenated members), Brotli, Zstd, legacy Hadoop LZ4, LZ4_RAW fixtures |
 | multiple row groups | `sort_columns` (2), malformed `ARROW-RS-GH-11261` (13), both generated fixtures (4) |
 | multiple writer origins | impala 1.3, parquet-mr 1.8鈥?.18, parquet-cpp 1.5, parquet-cpp-arrow 14鈥?6, arrow-rs 0.3鈥?0, HVR, UrbanLogiq, unknown |
-| encrypted / unsupported | `encrypt_columns_and_footer.parquet.encrypted`, `uniform_encryption.parquet.encrypted` (PARE footer), deep nesting, bare repeated fields (incl. `repeated_no_annotation`, whose legacy `FileMetaData.num_rows=0` is tolerated), MAP without value |
+| encrypted / unsupported | `encrypt_columns_and_footer.parquet.encrypted`, `uniform_encryption.parquet.encrypted` (PARE footer), legacy footer count and key-only MAP have value checks below |
 | malformed (typed errors) | `ARROW-GH-45185`, `ARROW-RS-GH-11261-FLBA-DICT`, `ARROW-RS-GH-6229-DICTHEADER`, `ARROW-RS-GH-6229-LEVELS`, `PARQUET-1481`, `nation.dict-malformed` |
 
 Fixture JSON documents (`expected/*.json`) record the file SHA-256, pyarrow
@@ -94,7 +94,7 @@ pwsh tool/interop/fetch_parquet_testing.ps1 -Verify
 .agents/venv/Scripts/python.exe tool/interop/gen_expected.py
 ```
 
-## Expected outcomes / known gaps
+## Expected outcomes
 
 `kind: "values"` fixtures are read value-exactly and compared against pyarrow.
 `kind: "manual"` fixtures have hand-written expectations because pyarrow cannot
@@ -110,12 +110,14 @@ decode them:
   values; row 5 stores an out-of-range INT96 (negative Julian day/nanos) that
   pyarrow/DuckDB/Polars wrap or saturate, so its literal bytes are pinned.
 
-`kind: "unsupported"` fixtures must throw `ParquetUnsupportedException`
-(or `ParquetFormatException` for the MAP-without-value shape). They are the
-documented v0.1.2 limitations: list-of-list, map-in-list/deep struct nesting,
-bare repeated fields, MAP without value, encrypted files. `kind: "malformed"`
-must throw a `ParquetException` subclass. See
-[`test/interop/official_unsupported_test.dart`](../../test/interop/official_unsupported_test.dart).
+The Apache key-only MAP fixture is checked against Arrow's keys with a
+null value per key, including every column's canonical value checksum.
+The old bare-repeated fixture reports zero in its footer and contains six
+rows. Both the raw footer count and all six decoded rows are asserted.
+
+Unsupported fixtures exercise unsupported format features. Malformed
+fixtures must raise a typed Parquet error. The expected manifest records
+the exception required by each fixture.
 
 ## Notes
 

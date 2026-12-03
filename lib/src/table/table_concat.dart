@@ -47,10 +47,7 @@ ParquetColumn sliceColumn(ParquetColumn column, int length) {
   }
   if (column is Int64Column) {
     final values = Int64Buffer(length);
-    for (var i = 0; i < length; i++) {
-      final limbs = column.values.getLimbs(i);
-      values.setLimbs(i, limbs.$1, limbs.$2);
-    }
+    values.setRange(0, length, column.values);
     return Int64Column(name: column.name, values: values, validity: validity);
   }
   if (column is Float32Column) {
@@ -114,8 +111,10 @@ ParquetColumn _concatColumn(String name, List<ParquetColumn> columns) {
   final validity = Validity(total);
   var offset = 0;
   for (final c in columns) {
-    for (var i = 0; i < c.length; i++) {
-      if (c.isNull(i)) validity.setNull(offset + i);
+    if (c.validity.hasNulls) {
+      for (var i = 0; i < c.length; i++) {
+        if (c.isNull(i)) validity.setNull(offset + i);
+      }
     }
     offset += c.length;
   }
@@ -139,10 +138,7 @@ ParquetColumn _concatColumn(String name, List<ParquetColumn> columns) {
     var pos = 0;
     for (final c in columns) {
       final v = c as Int64Column;
-      for (var i = 0; i < v.length; i++) {
-        final limbs = v.values.getLimbs(i);
-        values.setLimbs(pos + i, limbs.$1, limbs.$2);
-      }
+      values.setRange(pos, pos + v.length, v.values);
       pos += v.length;
     }
     return Int64Column(name: name, values: values, validity: validity);
@@ -182,7 +178,8 @@ ParquetColumn _concatColumn(String name, List<ParquetColumn> columns) {
   if (first is BinaryColumn) {
     var dataLength = 0;
     for (final c in columns) {
-      dataLength += (c as BinaryColumn).data.length;
+      final v = c as BinaryColumn;
+      dataLength += v.offsets.last - v.offsets.first;
     }
     final data = Uint8List(dataLength);
     final offsets = Uint32List(total + 1);
@@ -190,13 +187,13 @@ ParquetColumn _concatColumn(String name, List<ParquetColumn> columns) {
     var rowPos = 0;
     for (final c in columns) {
       final v = c as BinaryColumn;
-      if (v.data.isNotEmpty) {
-        data.setRange(dataPos, dataPos + v.data.length, v.data);
-      }
+      final base = v.offsets.first;
+      final length = v.offsets.last - base;
+      data.setRange(dataPos, dataPos + length, v.data, base);
       for (var i = 0; i < v.length; i++) {
-        offsets[rowPos + i + 1] = dataPos + v.offsets[i + 1];
+        offsets[rowPos + i + 1] = dataPos + (v.offsets[i + 1] - base);
       }
-      dataPos += v.data.length;
+      dataPos += length;
       rowPos += v.length;
     }
     return BinaryColumn(

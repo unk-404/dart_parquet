@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:parquet/io.dart';
+import 'package:parquet/src/table/table_concat.dart' show concatTables;
 import 'package:parquet/advanced.dart' show MemorySource, ParquetReader;
 import 'package:test/test.dart';
 
@@ -20,6 +21,33 @@ void main() {
         File('test/fixtures/v3_bitpacked_v1.parquet').readAsBytesSync(),
       );
       expect(table.rows.map((row) => row['value']), [10, null, -5, null, 7]);
+    },
+  );
+
+  test(
+    'concatenating binary column views omits unused prefix and suffix bytes',
+    () {
+      final schema = (ParquetSchemaBuilder()..addBinary('data')).build();
+      ParquetTable part(List<int> data, int offset) => ParquetTable(
+        schema: schema,
+        numRows: 1,
+        columns: [
+          BinaryColumn(
+            name: 'data',
+            data: Uint8List.fromList(data),
+            offsets: Uint32List.fromList([offset, offset + 1]),
+            validity: Validity(1),
+          ),
+        ],
+      );
+      final result = concatTables(schema, [
+        part([9, 1, 88, 77], 1),
+        part([22, 44, 2], 2),
+      ]);
+      expect(result.rows.map((r) => r['data']), [
+        [1],
+        [2],
+      ]);
     },
   );
 

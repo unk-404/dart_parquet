@@ -47,9 +47,31 @@ jobs:
           CHROME_EXECUTABLE: /usr/bin/google-chrome
         run: dart test -j 4 -p chrome -c dart2wasm test/wasm test/unit/v3_portable_test.dart
 
+  interop:
+    name: PyArrow, DuckDB and Polars writer interoperability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.13.5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: dart pub get
+      - run: python -m pip install -r tool/interop/requirements.txt
+      - run: dart run tool/interop/write_matrix.dart --out build/interop
+      - run: python tool/interop/verify_writer.py --dir build/interop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parquet-writer-interop
+          path: build/interop/verify_report.json
+
   benchmark:
     name: benchmark
-    needs: test
+    needs: [test, interop]
     if: >-
       (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/v3-api-performance') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

@@ -199,6 +199,7 @@ ByteArrayData decodePlainByteArray(Bytes data, {required int numValues}) {
   final sourceLength = source.length;
   var position = 0;
   var total = 0;
+  final offsets = Uint32List(numValues + 1);
   for (var i = 0; i < numValues; i++) {
     if (position + 4 > sourceLength) {
       throw ParquetEofException(
@@ -224,28 +225,21 @@ ByteArrayData decodePlainByteArray(Bytes data, {required int numValues}) {
         'PLAIN BYTE_ARRAY data exceeds 4 GiB (offset space of Uint32List)',
       );
     }
+    offsets[i + 1] = total;
     position += length;
   }
 
   final out = Uint8List(total);
-  final offsets = Uint32List(numValues + 1);
   var sourcePosition = 0;
-  var target = 0;
   for (var i = 0; i < numValues; i++) {
-    final length =
-        source[sourcePosition] |
-        (source[sourcePosition + 1] << 8) |
-        (source[sourcePosition + 2] << 16) |
-        (source[sourcePosition + 3] << 24);
+    final start = offsets[i];
+    final end = offsets[i + 1];
     sourcePosition += 4;
-    offsets[i] = target;
-    if (length > 0) {
-      out.setRange(target, target + length, source, sourcePosition);
-      sourcePosition += length;
-      target += length;
+    if (end > start) {
+      out.setRange(start, end, source, sourcePosition);
+      sourcePosition += end - start;
     }
   }
-  offsets[numValues] = target;
   return ByteArrayData(out, offsets);
 }
 

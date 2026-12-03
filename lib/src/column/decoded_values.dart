@@ -52,10 +52,7 @@ Object concatValueChunks(List<Object> chunks) {
     var pos = 0;
     for (final c in chunks) {
       final v = c as Int64Buffer;
-      for (var i = 0; i < v.length; i++) {
-        final limbs = v.getLimbs(i);
-        out.setLimbs(pos + i, limbs.$1, limbs.$2);
-      }
+      out.setRange(pos, pos + v.length, v);
       pos += v.length;
     }
     return out;
@@ -342,10 +339,7 @@ final class FlatValueWriter {
         _valuePosition += count;
       case PhysicalType.int64:
         final values = decodePlainInt64(data, numValues: count);
-        for (var i = 0; i < count; i++) {
-          final limbs = values.getLimbs(i);
-          _int64Values!.setLimbs(_valuePosition + i, limbs.$1, limbs.$2);
-        }
+        _int64Values!.setRange(_valuePosition, _valuePosition + count, values);
         _valuePosition += count;
       case PhysicalType.float:
         final values = decodePlainFloat32(data, numValues: count);

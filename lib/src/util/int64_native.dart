@@ -11,7 +11,9 @@ final class Int64Buffer {
   /// [bytes] must be 8-byte aligned; otherwise this falls back to a copy.
   factory Int64Buffer.fromBytes(Uint8List bytes, {int? length}) {
     final count = length ?? (bytes.length ~/ 8);
-    if (bytes.offsetInBytes % 8 == 0 && bytes.length >= count * 8) {
+    if (Endian.host == Endian.little &&
+        bytes.offsetInBytes % 8 == 0 &&
+        bytes.length >= count * 8) {
       return Int64Buffer._(
         Int64List.view(bytes.buffer, bytes.offsetInBytes, count),
       );
@@ -29,6 +31,9 @@ final class Int64Buffer {
   bool get isNative => true;
   int get length => _values.length;
   Int64List get int64List => _values;
+
+  void setRange(int start, int end, Int64Buffer source, [int skip = 0]) =>
+      _values.setRange(start, end, source._values, skip);
 
   int getInt(int index) => _values[index];
 

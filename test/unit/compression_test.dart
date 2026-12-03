@@ -268,6 +268,25 @@ void main() {
       expect(decoded.asUint8List(), textBytes);
     });
 
+    test(
+      'empty LZ4 block and strict size checks use the final output buffer',
+      () {
+        const codec = Lz4RawCodec();
+        expect(
+          codec.decode(Bytes.fromList([0]), uncompressedSize: 0).isEmpty,
+          isTrue,
+        );
+        expect(
+          () => codec.decode(Bytes.fromList([0, 0]), uncompressedSize: 0),
+          throwsA(isA<ParquetFormatException>()),
+        );
+        expect(
+          () => codec.decode(Bytes.fromList([0x10, 0xab]), uncompressedSize: 2),
+          throwsA(isA<ParquetFormatException>()),
+        );
+      },
+    );
+
     test('raw lz4 block', () {
       // token 0xF0 (15 literals, extended length 0) + 15 literal bytes.
       final vector = fromHex('f00068656c6c6f2c207061727175657421');

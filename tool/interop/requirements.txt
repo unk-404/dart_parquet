@@ -1,4 +1,4 @@
-# Optional Python requirements for tool/interop (not used by Dart CI).
+# Test-only readers for the writer interoperability job.
 # Versions recorded in the v0.1.2 verification run.
 pyarrow==26.0.0
 duckdb==1.5.6

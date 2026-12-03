@@ -61,15 +61,6 @@ MANUAL = {
 # File-specific exception overrides.
 EXCEPTION_OVERRIDES = {}
 
-# Known accepted-reader gaps: expected JSON is metadata-only and the Dart test
-# skips the value assertions with the recorded reason.
-KNOWN_GAPS: dict[str, str] = {
-    "map_no_value.parquet":
-        "pyarrow canonicalizes a MAP without values as a key list",
-    "repeated_no_annotation.parquet":
-        "legacy FileMetaData.num_rows=0 while the row group has 6 rows",
-}
-
 EXCEPTION_BY_KIND = {
     "unsupported": "ParquetUnsupportedException",
     "malformed": "ParquetException",
@@ -126,6 +117,20 @@ def gen_values(rel: str, path: str, probe: dict, out: dict) -> None:
     out["meta"] = file_meta(pf)
     out["leaves"] = canon.leaves_from_parquet(pf)
     out["columns"] = canon.canon_table(table, flat_meta)
+    if table.num_rows != pf.metadata.num_rows:
+        out["meta"]["footer_rows"] = pf.metadata.num_rows
+        out["meta"]["rows"] = table.num_rows
+    if rel.endswith("map_no_value.parquet"):
+        name = "my_map_no_v"
+        # Arrow exposes the keys as a list. The Parquet MAP has a missing
+        # value field, represented by a null value for each key in Dart.
+        trees = [
+            None if keys is None else sorted([[k, None] for k in keys],
+                key=lambda pair: canon.canonical_json(pair[0]))
+            for keys in table[name].to_pylist()
+        ]
+        out["columns"][table.schema.get_field_index(name)] = canon.column_entry(
+            name, "MapColumn", trees)
     out["pyarrow"] = {"ok": True, "version": pyarrow.__version__}
     # Reader tolerates an out-of-spec UUID annotation on INT32; pyarrow reports
     # it as Undefined, so restore the declared kind.
@@ -258,8 +263,6 @@ def main() -> int:
             kind = "malformed"
         if name in MANUAL:
             kind = "manual"
-        if name in KNOWN_GAPS:
-            kind = "gap"
 
         entry = {
             "file": rel.replace(os.sep, "/"),
@@ -276,12 +279,10 @@ def main() -> int:
         }
         if kind == "values":
             gen_values(rel, path, probe, out)
-        elif kind in ("unsupported", "malformed", "gap"):
+        elif kind in ("unsupported", "malformed"):
             gen_metadata_only(rel, path, probe, out, kind)
             if name in EXCEPTION_OVERRIDES:
                 out["exception"] = EXCEPTION_OVERRIDES[name]
-            if kind == "gap":
-                out["gap"] = KNOWN_GAPS[name]
         elif kind == "manual":
             out["pyarrow"] = {
                 "ok": probe["ok"],
@@ -306,8 +307,6 @@ def main() -> int:
         entry["writer_family"] = out.get("writer_family")
         if kind in ("unsupported", "malformed"):
             entry["exception"] = out["exception"]
-        if kind == "gap":
-            entry["gap"] = out["gap"]
 
         with open(expected_path, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(out, handle, ensure_ascii=False, indent=1, sort_keys=False)

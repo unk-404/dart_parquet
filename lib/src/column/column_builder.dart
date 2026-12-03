@@ -164,25 +164,17 @@ ParquetColumn buildColumnFromCompact(
   }
 
   if (values is ByteArrayData) {
-    // offsets[last] is the total payload length; using it avoids a second
-    // O(numValues) pass over the offset array.
-    final data = Uint8List(values.offsets[values.numValues]);
+    // Null slots occupy no payload bytes. The compact values remain in row order.
     final offsets = Uint32List(numValues + 1);
-    var dataPos = 0;
     var src = 0;
+    offsets[0] = values.offsets[0];
     for (var i = 0; i < numValues; i++) {
-      if (!validity.isNull(i)) {
-        final start = values.offsets[src];
-        final end = values.offsets[src + 1];
-        data.setRange(dataPos, dataPos + (end - start), values.data, start);
-        dataPos += end - start;
-        src++;
-      }
-      offsets[i + 1] = dataPos;
+      if (!validity.isNull(i)) src++;
+      offsets[i + 1] = values.offsets[src];
     }
     return BinaryColumn(
       name: descriptor.name,
-      data: data,
+      data: values.data,
       offsets: offsets,
       validity: validity,
       isUtf8: isUtf8,

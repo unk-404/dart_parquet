@@ -1,4 +1,4 @@
-# Interop tooling (optional Python, not required by CI)
+# Reader and writer interoperability
 
 Bidirectional verification for the Dart Parquet reader/writer.
 
@@ -15,8 +15,7 @@ Bidirectional verification for the Dart Parquet reader/writer.
 
 ## Environment
 
-Dart is the only CI requirement. The Python verification is optional and was run
-with the repository scratch venv (`.agents/venv`, Python 3.13):
+CI runs the writer matrix with the pinned Python readers. Local verification uses Python 3.13 or a compatible installation:
 
 ```powershell
 $env:PUB_HOSTED_URL="https://pub.dev"   # required for `dart pub get` in this environment

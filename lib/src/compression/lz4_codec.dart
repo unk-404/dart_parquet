@@ -27,13 +27,7 @@ final class Lz4RawCodec implements CompressionCodec {
   Bytes decode(Bytes input, {required int uncompressedSize}) {
     checkUncompressedSize(uncompressedSize);
     return guardDecode('lz4_raw', () {
-      final out = lz4.lz4Decompress(
-        input.asUint8List(),
-        decompressedSize: uncompressedSize,
-        maxDecompressedSize: uncompressedSize,
-      );
-      checkDecodedLength('lz4_raw', out.length, uncompressedSize);
-      return ownBytes(out);
+      return _decodeBlock(input, uncompressedSize);
     });
   }
 
@@ -74,13 +68,7 @@ final class Lz4LegacyCodec implements CompressionCodec {
         }
       }
       try {
-        final out = lz4.lz4Decompress(
-          input.asUint8List(),
-          decompressedSize: uncompressedSize,
-          maxDecompressedSize: uncompressedSize,
-        );
-        checkDecodedLength('lz4', out.length, uncompressedSize);
-        return ownBytes(out);
+        return _decodeBlock(input, uncompressedSize);
       } on Exception catch (e, stackTrace) {
         throw ParquetFormatException(
           framedError == null
@@ -99,4 +87,14 @@ final class Lz4LegacyCodec implements CompressionCodec {
 
   static int _decodeChunk(Bytes chunk, Uint8List destination) =>
       lz4.lz4DecompressInto(chunk.asUint8List(), destination);
+}
+
+Bytes _decodeBlock(Bytes input, int size) {
+  if (size == 0 && (input.isEmpty || input.length == 1 && input[0] == 0)) {
+    return Bytes.empty;
+  }
+  final output = Uint8List(size);
+  final written = lz4.lz4DecompressInto(input.asUint8List(), output);
+  checkDecodedLength('lz4', written, size);
+  return ownBytes(output);
 }

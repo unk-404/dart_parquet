@@ -68,6 +68,7 @@ final class ParquetMetadata {
       fileMetadata,
       effectiveSchema,
       List<RowGroupMetaData>.unmodifiable(rowGroups),
+      totalRows,
     );
   }
 
@@ -77,7 +78,12 @@ final class ParquetMetadata {
     ParquetSchema? schema,
   }) => ParquetMetadata(fileMetadata, schema: schema);
 
-  ParquetMetadata._(this.fileMetadata, this.schema, this.rowGroups);
+  ParquetMetadata._(
+    this.fileMetadata,
+    this.schema,
+    this.rowGroups,
+    this.numRows,
+  );
 
   /// Raw Thrift file metadata.
   final FileMetaData fileMetadata;
@@ -88,8 +94,8 @@ final class ParquetMetadata {
   /// Row groups in file order.
   final List<RowGroupMetaData> rowGroups;
 
-  /// Number of rows in the file.
-  int get numRows => fileMetadata.numRows;
+  /// Validated sum of row-group counts. The raw footer count is in [fileMetadata].
+  final int numRows;
 
   /// Number of row groups.
   int get numRowGroups => rowGroups.length;

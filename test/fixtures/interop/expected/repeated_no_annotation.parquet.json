@@ -1,18 +1,12 @@
 {
  "file": "official/repeated_no_annotation.parquet",
- "kind": "gap",
+ "kind": "values",
  "writer_family": "arrow-rs",
- "pyarrow": {
-  "ok": true,
-  "read_ok": true,
-  "version": "26.0.0",
-  "error": null,
-  "read_error": null
- },
  "meta": {
-  "rows": 0,
+  "rows": 6,
   "row_groups": 1,
-  "created_by": "parquet-rs version 0.3.0 (build b45ce7cba2199f22d93269c150d8a83916c69b5e)"
+  "created_by": "parquet-rs version 0.3.0 (build b45ce7cba2199f22d93269c150d8a83916c69b5e)",
+  "footer_rows": 0
  },
  "leaves": [
   {
@@ -46,5 +40,56 @@
    "precision": null
   }
  ],
- "gap": "legacy FileMetaData.num_rows=0 while the row group has 6 rows"
+ "columns": [
+  {
+   "name": "id",
+   "dart_class": "Int32Column",
+   "length": 6,
+   "null_count": 0,
+   "checksum": "e8e9c048ed314aaa",
+   "sample_rows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "samples": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6"
+   ]
+  },
+  {
+   "name": "phoneNumbers",
+   "dart_class": "StructColumn",
+   "length": 6,
+   "null_count": 2,
+   "checksum": "d826dc563688d226",
+   "sample_rows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "samples": [
+    "null",
+    "null",
+    "{\"phone\":[]}",
+    "{\"phone\":[{\"kind\":null,\"number\":5555555555}]}",
+    "{\"phone\":[{\"kind\":\"home\",\"number\":1111111111}]}",
+    "{\"phone\":[{\"kind\":\"home\",\"number\":1111111111},{\"kind\":null,\"number\":2222222222},{\"kind\":\"mobile\",\"number\":3333333333}]}"
+   ]
+  }
+ ],
+ "pyarrow": {
+  "ok": true,
+  "version": "26.0.0"
+ }
 }

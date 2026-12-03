@@ -1,14 +1,7 @@
 {
  "file": "official/map_no_value.parquet",
- "kind": "gap",
+ "kind": "values",
  "writer_family": "arrow-rs",
- "pyarrow": {
-  "ok": true,
-  "read_ok": true,
-  "version": "26.0.0",
-  "error": null,
-  "read_error": null
- },
  "meta": {
   "rows": 3,
   "row_groups": 1,
@@ -56,5 +49,61 @@
    "precision": null
   }
  ],
- "gap": "pyarrow canonicalizes a MAP without values as a key list"
+ "columns": [
+  {
+   "name": "my_map",
+   "dart_class": "MapColumn",
+   "length": 3,
+   "null_count": 0,
+   "checksum": "cee0435d97226fe9",
+   "sample_rows": [
+    0,
+    1,
+    2
+   ],
+   "samples": [
+    "[[1,null],[2,null],[3,null]]",
+    "[[4,null],[5,null],[6,null]]",
+    "[[7,null],[8,null],[9,null]]"
+   ]
+  },
+  {
+   "name": "my_map_no_v",
+   "dart_class": "MapColumn",
+   "length": 3,
+   "null_count": 0,
+   "checksum": "cee0435d97226fe9",
+   "sample_rows": [
+    0,
+    1,
+    2
+   ],
+   "samples": [
+    "[[1,null],[2,null],[3,null]]",
+    "[[4,null],[5,null],[6,null]]",
+    "[[7,null],[8,null],[9,null]]"
+   ]
+  },
+  {
+   "name": "my_list",
+   "dart_class": "ListColumn",
+   "length": 3,
+   "null_count": 0,
+   "checksum": "e6bfbff551abb566",
+   "sample_rows": [
+    0,
+    1,
+    2
+   ],
+   "samples": [
+    "[1,2,3]",
+    "[4,5,6]",
+    "[7,8,9]"
+   ]
+  }
+ ],
+ "pyarrow": {
+  "ok": true,
+  "version": "26.0.0"
+ }
 }

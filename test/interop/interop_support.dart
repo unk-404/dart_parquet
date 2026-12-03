@@ -66,6 +66,11 @@ void verifyFixtureValues(ExpectedFixture fixture) {
   final meta = fixture.meta;
   expect(reader.numRows, meta['rows'], reason: '$reason numRows');
   expect(
+    reader.metadata.fileMetadata.numRows,
+    meta['footer_rows'] ?? meta['rows'],
+    reason: '$reason raw footer count',
+  );
+  expect(
     reader.numRowGroups,
     meta['row_groups'],
     reason: '$reason numRowGroups',

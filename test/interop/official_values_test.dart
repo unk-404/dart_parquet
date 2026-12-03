@@ -13,13 +13,8 @@ void main() {
     for (final fixture in fixtures)
       if (fixture.kind == 'values' || fixture.kind == 'manual') fixture,
   ];
-  final gaps = <ExpectedFixture>[
-    for (final fixture in fixtures)
-      if (fixture.kind == 'gap') fixture,
-  ];
-
-  test('manifest lists 56 value fixtures from multiple writer origins', () {
-    expect(values.length, 56);
+  test('manifest lists 58 value fixtures from multiple writer origins', () {
+    expect(values.length, 58);
     final families = <String>{
       for (final fixture in fixtures)
         (fixture.doc['writer_family'] as String?) ?? 'unknown',
@@ -41,14 +36,6 @@ void main() {
       '${fixture.file} matches pyarrow values',
       () => verifyFixtureValues(fixture),
       timeout: const Timeout(Duration(seconds: 120)),
-    );
-  }
-
-  for (final fixture in gaps) {
-    test(
-      '${fixture.file} known gap',
-      () {},
-      skip: fixture.doc['gap'] as String? ?? 'known gap',
     );
   }
 }

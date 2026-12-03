@@ -31,6 +31,11 @@ final class Int64Buffer {
   int get length => _lo.length;
   Int64List? get int64List => null;
 
+  void setRange(int start, int end, Int64Buffer source, [int skip = 0]) {
+    _lo.setRange(start, end, source._lo, skip);
+    _hi.setRange(start, end, source._hi, skip);
+  }
+
   int getInt(int index) {
     final hi = _hi[index];
     final lo = _lo[index];

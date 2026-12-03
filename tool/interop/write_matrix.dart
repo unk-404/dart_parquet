@@ -76,6 +76,9 @@ final class WriterCase {
     dataPageVersion: pageVersion,
     useDictionary: dictionary,
     pageSize: 256,
+    writeCrc: true,
+    writePageIndex: true,
+    storeIncompressiblePages: true,
     createdBy: 'parquet-dart interop write_matrix 0.1.2',
   );
 

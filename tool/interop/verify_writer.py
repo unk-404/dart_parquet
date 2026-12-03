@@ -17,8 +17,7 @@ Exit code is non-zero on any real failure. LZO is expected to be unsupported
 by all three readers (none ship an LZO decoder); those cases are reported as
 ``unsupported`` rather than failures.
 
-Python is only needed for this optional bidirectional check; Dart CI does not
-depend on it.
+The dedicated CI interop job installs the test-only Python readers.
 """
 
 from __future__ import annotations
@@ -114,7 +113,7 @@ def _normalise_float16(table, column: dict, expected_logical: dict) -> dict:
 
 def engine_read(engine: str, path: str):
     if engine == "pyarrow":
-        pf = pq.ParquetFile(path)
+        pf = pq.ParquetFile(path, page_checksum_verification=True)
         return pf.read()
     if engine == "duckdb":
         con = duckdb.connect()
@@ -178,7 +177,10 @@ def run_case(entry: dict, directory: str) -> dict:
         try:
             table = engine_read(engine, path)
         except Exception as exc:  # noqa: BLE001
-            if entry["compression"] == "lzo":
+            message = str(exc).lower()
+            if (entry["compression"] == "lzo" and "lzo" in message and
+                    any(word in message for word in ("support", "not implemented",
+                                                     "unavailable", "not available"))):
                 result["engines"][engine] = {
                     "status": "unsupported",
                     "error": str(exc).strip().splitlines()[0][:240],
@@ -238,39 +240,22 @@ def main(argv: list[str]) -> int:
         "results": results,
     }
     report_path = os.path.join(directory, "verify_report.json")
-    with open(report_path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(report, handle, ensure_ascii=False, indent=1)
-        handle.write("\n")
-
     print(f"verified {len(results)} writer files in {directory}")
     for engine in engines:
         c = counts[engine]
         print(f"  {engine:8} pass={c['pass']:2} fail={c['fail']:2} "
               f"unsupported={c['unsupported']:2} error={c['error']:2}")
 
-    failures = [r for r in results
-                if any(r["engines"].get(e, {}).get("status") in ("fail", "error")
-                       for e in engines)]
-    if failures:
-        print("\nfailures:")
-        for result in failures:
-            for engine in engines:
-                status = result["engines"].get(engine, {}).get("status")
-                if status in ("fail", "error"):
-                    print(f"  {result['file']} [{engine}] "
-                          f"{result['engines'][engine].get('error', '')[:240]}")
-    else:
-        print("\nall engine comparisons passed (LZO expected-unsupported)")
-
-    # A non-LZO engine failure or any metadata/schema mismatch fails the check.
-    hard_failures = [r for r in results
-                     if any(r["engines"].get(e, {}).get("status") in ("fail", "error")
-                            for e in engines)]
-    report["hard_failures"] = len(hard_failures)
+    failures = [r for r in results if any(
+        r["engines"].get(e, {}).get("status") not in ("pass", "unsupported")
+        for e in engines)]
+    for result in failures:
+        print(f"failure: {result['file']} {result['engines']}")
+    report["hard_failures"] = len(failures)
     with open(report_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=1)
         handle.write("\n")
-    return 1 if hard_failures else 0
+    return 1 if failures or not results else 0
 
 
 if __name__ == "__main__":
