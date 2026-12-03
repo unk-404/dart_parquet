@@ -397,11 +397,21 @@ Future<void> saveSales(File file, Stream<Sale> sales) async {
 - Parquet 的 flat 查询按隐藏谓词和输出列联合规划。先看行组，适用时再读 Bloom、ColumnIndex 和各列自己的 OffsetIndex；按相交行区间选页，并保留字典页。最后逐行核验与应用 LIMIT。HTTP Range 有界合并请求。嵌套投影或复合谓词可走整块解码。非索引输入也可从相同 API 得到相同结果。
 - 混合字典 / PLAIN 页按文件页序解码。V1 旧 BIT_PACKED levels 按条数与位宽读取，V2 原样 values 检查声明长度。CRC 覆盖串并行读取。修复负 DECIMAL、全 false 布尔列和对应页统计。required flat 数值走 typed buffer，无效值仍检查。字节列展开 null 时只建 offsets，INT64 拼接直接复制 typed data 或两组 32-bit limb，LZ4 解压直接填最终缓冲区。
 - Dart records / classes 可读写 flat schema；嵌套写入用列批。整数与 decimal 保留 BigInt 精度，字段按路径段绑定，支持名称中含点。旧文件 footer 中声明 0 行、实际行组共 6 行的历史样本，同时验证原始声明和实际值；仅含键的 MAP 对照 Arrow 的键序列验证每个值与空值。
-- 独立构造的 111 B V1 fixture 使用定义级别字节 `0xA8`，Dart 按规范读得 `[10, null, -5, null, 7]`。PyArrow 26.0.0 对该已废弃编码给出不同的空值位置，DuckDB 1.5.6 报缓冲区不足，Polars 2.0.0 要求长度前缀。Apache parquet-java 的参考 reader 对该编码选择 BIG_ENDIAN，并根据条目数和位宽计算字节数。新写入文件使用 RLE levels。[Apache Parquet 编码规范](https://parquet.apache.org/docs/file-format/data-pages/encodings/#bit-packed-deprecated-bit_packed--4) · [Java 编码分派](https://github.com/apache/parquet-java/blob/master/parquet-column/src/main/java/org/apache/parquet/column/Encoding.java#L168-L173) · [Java levels reader](https://github.com/apache/parquet-java/blob/master/parquet-column/src/main/java/org/apache/parquet/column/values/bitpacking/ByteBitPackingValuesReader.java#L69-L80)
+- 独立构造的 111 B V1 fixture 使用定义级别字节 `0xA8`，Dart 按规范读得 `[10, null, -5, null, 7]`。PyArrow 26.0.0 对该已废弃编码给出不同的空值位置，DuckDB 1.5.6 报缓冲区不足，Polars 2.0.0 要求长度前缀。Apache parquet-java 1.16.0 从同一文件解析 footer、页头、定义级别和物理值，独立读得相同五行。此项已加入互操作 CI。参考 reader 选择 BIG_ENDIAN，根据条目数和位宽计算字节数。新写入文件使用 RLE levels。[Apache Parquet 编码规范](https://parquet.apache.org/docs/file-format/data-pages/encodings/#bit-packed-deprecated-bit_packed--4) · [Java 编码分派](https://github.com/apache/parquet-java/blob/master/parquet-column/src/main/java/org/apache/parquet/column/Encoding.java#L168-L173) · [Java levels reader](https://github.com/apache/parquet-java/blob/master/parquet-column/src/main/java/org/apache/parquet/column/values/bitpacking/ByteBitPackingValuesReader.java#L69-L80)
 
 ### 11.3 可复核的测量
 
-Windows x64、Dart 3.13.7 AOT，同一主机、同一份 benchmark fixture。基线为 `cc9b2cd` 与当时解析的已发布依赖；v3 使用本分支源码与固定 Git 依赖。比较原有同步读表和内存写表入口。每个独立进程对每项先预热两次，读全表测 6 遍、i64 投影 15 遍、写表 4 遍。交替交换两个可执行文件的运行顺序，取九组每次均值的中位数。表中单位为 ms/次，耗时越小越好。
+Blit 在 Windows x64、Dart 3.13.7 AOT 上用相同程序比较 `9324297` 与 v3 最终源码。每组重新启动进程，轮换先后顺序，预热两次，取九组中位数。
+
+| Blit 实际工作负载 | 0.2.2 | v3 |
+|---|---:|---:|
+| 独立复制 1 MiB 子区间，每组 96 次，逐次检查写入原数组后副本仍独立 | 360.01 µs/次 | 178.74 µs/次 |
+| 在 1 MiB 视图内搜索 64 B 窗口，唯一匹配字节位于整个视图末尾 | 576.37 µs/次 | 36.18 ns/次 |
+| 从 1,024 B 开始，写入、冻结、清空 12 轮并保留全部快照，最终容量 | 2,097,152 B | 1,024 B |
+
+有界搜索循环使用相同的 512 个起点。为使快路径计时充分，每组旧版运行 512 次、v3 运行 1,048,576 次。这项差距取决于窗口外剩余长度。快照实验逐个检查旧值，容量表示缓冲区报告的可用容量。
+
+Parquet 在同一台 Windows x64 主机上使用同一份 benchmark fixture。基线为 `cc9b2cd` 与当时解析的已发布依赖；v3 使用本分支源码与固定 Git 依赖。比较原有同步读表和内存写表入口。每个独立进程对每项先预热两次，读全表测 6 遍、i64 投影 15 遍、写表 4 遍。交替交换两个可执行文件的运行顺序，取九组每次均值的中位数。表中单位为 ms/次，耗时越小越好。
 
 | 负载 | 旧版 | v3 |
 |---|---:|---:|
@@ -428,6 +438,6 @@ Brotli 整表读取吞吐为基线的 1.72 倍。其他项目包含小幅上升�
 
 ### 11.4 互操作与后续实验
 
-Parquet VM 完整套件本地 919 项通过，Chrome 270 项、Wasm 155 项通过。独立验证分两组。第一组以 PyArrow 生成的混合页文件为原表，Dart 写出 6 种压缩配置 × V1/V2 共 12 个文件。PyArrow 26.0.0 启用页 CRC 校验逐表比较，并检查 DECIMAL 统计和过滤命中数。第二组由仓库的 writer matrix 生成 58 个文件，比较物理 schema、行组、每列值校验和、空值和样例。PyArrow、DuckDB、Polars 对可解码的 50 个文件各自验证；其余 8 个使用这些引擎不提供的 LZO 解码器。58 个文件全部检查元数据。CI 的独立 writer interoperability 作业上传 JSON 报告。LZO 包另有 liblzo2 2.10 差分作业。
+Parquet VM 完整套件本地 919 项通过，Chrome 270 项、Wasm 155 项通过。独立验证分两组。第一组以 PyArrow 生成的混合页文件为原表，Dart 写出 6 种压缩配置 × V1/V2 共 12 个文件。PyArrow 26.0.0 启用页 CRC 校验逐表比较，并检查 DECIMAL 统计和过滤命中数。第二组由仓库的 writer matrix 生成 58 个文件，比较物理 schema、行组、每列值校验和、空值和样例。PyArrow、DuckDB、Polars 对可解码的 50 个文件各自验证；其余 8 个使用这些引擎不提供的 LZO 解码器。58 个文件全部检查元数据。CI 的独立互操作作业上传 writer JSON 报告，并运行上述 Apache Java 旧编码样本。LZO 包另有 liblzo2 2.10 差分作业。
 
 第 1～10 节中，跨页嵌套稀疏裁剪、反射以外的嵌套模型逐行写入、Brotli 编码直接写入目标、按设备自适应的 worker 调度与冷盘/RSS 的系统性测量，仍属候选实验。已公开的 Into 契约保证容量和返回计数，个别编码器可使用临时缓冲。更激进的编码器策略需要同时给出吞吐和压后体积。各包的 Git 预览与 pub.dev 正式发布分别管理。

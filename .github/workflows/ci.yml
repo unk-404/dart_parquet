@@ -48,7 +48,7 @@ jobs:
         run: dart test -j 4 -p chrome -c dart2wasm test/wasm test/unit/v3_portable_test.dart
 
   interop:
-    name: PyArrow, DuckDB and Polars writer interoperability
+    name: Reader and writer interoperability
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -63,6 +63,16 @@ jobs:
       - run: python -m pip install -r tool/interop/requirements.txt
       - run: dart run tool/interop/write_matrix.dart --out build/interop
       - run: python tool/interop/verify_writer.py --dir build/interop
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: tool/interop/parquet-java/pom.xml
+      - name: Check legacy V1 levels with Apache parquet-java
+        run: |
+          mvn -B -ntp -f tool/interop/parquet-java/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$PWD/build/parquet-java"
+          java -cp 'build/parquet-java/*' tool/interop/parquet-java/CheckLegacyLevels.java test/fixtures/v3_bitpacked_v1.parquet
       - uses: actions/upload-artifact@v4
         if: always()
         with:

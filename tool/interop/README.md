@@ -12,6 +12,7 @@ Bidirectional verification for the Dart Parquet reader/writer.
 | `interop_canonical.dart` | Dart canonical value encoding + FNV-1a checksums, shared by tests and the writer harness. |
 | `write_matrix.dart` | Write flat+nested fixtures with the public Dart writer across all codecs, page versions and dictionary on/off; emits `writer_matrix.json`. |
 | `verify_writer.py` | Read Dart writer output with pyarrow, DuckDB and Polars and compare canonical values/schema/row groups. |
+| `parquet-java/CheckLegacyLevels.java` | Read the V1 deprecated BIT_PACKED fixture using Apache parquet-java 1.16.0 page headers, level and value readers. |
 
 ## Environment
 
@@ -46,6 +47,13 @@ dart run tool/interop/write_matrix.dart
 `write_matrix.dart` writes to `.agents/interop/writer_out` by default; pass
 `--out <dir>` to change it. `verify_writer.py --dir <dir>` reads the same
 manifest.
+
+The legacy-level check uses JDK 17+ and Maven. From the repository root run
+
+```powershell
+mvn -B -ntp -f tool/interop/parquet-java/pom.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies "-DoutputDirectory=$PWD/build/parquet-java"
+java -cp 'build/parquet-java/*' tool/interop/parquet-java/CheckLegacyLevels.java test/fixtures/v3_bitpacked_v1.parquet
+```
 
 ## Matrix
 

@@ -53,7 +53,7 @@ matrix and reproduction steps. Highlights:
 | compression / framing | Snappy, gzip (incl. concatenated members), Brotli, Zstd, legacy Hadoop LZ4, LZ4_RAW fixtures |
 | multiple row groups | `sort_columns` (2), malformed `ARROW-RS-GH-11261` (13), both generated fixtures (4) |
 | multiple writer origins | impala 1.3, parquet-mr 1.8鈥?.18, parquet-cpp 1.5, parquet-cpp-arrow 14鈥?6, arrow-rs 0.3鈥?0, HVR, UrbanLogiq, unknown |
-| encrypted / unsupported | `encrypt_columns_and_footer.parquet.encrypted`, `uniform_encryption.parquet.encrypted` (PARE footer), legacy footer count and key-only MAP have value checks below |
+| encrypted / unsupported | `encrypt_columns_and_footer.parquet.encrypted`, `uniform_encryption.parquet.encrypted` (PARE footer) |
 | malformed (typed errors) | `ARROW-GH-45185`, `ARROW-RS-GH-11261-FLBA-DICT`, `ARROW-RS-GH-6229-DICTHEADER`, `ARROW-RS-GH-6229-LEVELS`, `PARQUET-1481`, `nation.dict-malformed` |
 
 Fixture JSON documents (`expected/*.json`) record the file SHA-256, pyarrow
