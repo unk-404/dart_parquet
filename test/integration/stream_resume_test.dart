@@ -5,7 +5,7 @@ import 'dart:io';
 
 import '../support/blit_file.dart';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 void main() {

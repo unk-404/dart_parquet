@@ -2,7 +2,7 @@
 
 A pure Dart Apache Parquet reader and writer for the Dart VM and the Web.
 
-![Benchmarks: Dart JIT/AOT vs Rust](https://raw.githubusercontent.com/unk-404/dart_parquet/master/assets/benchmarks.svg)
+![Benchmarks: Dart JIT/AOT vs Rust](assets/benchmarks.svg)
 
 `parquet` reads and writes Parquet files without native libraries or FFI. It
 supports the Dart VM, dart2js and dart2wasm, with in-memory bytes, native files,
@@ -35,6 +35,16 @@ Future<List<String?>> labels(File file) async {
 `Parquet.writer(ParquetOutput.toSink(sink), schema: schema)` accepts `writeBatch`, `writeRowGroup` and `writeRows`. Use `RowAdapter<T>.define` to map Dart records or classes to flat fields; nested tables can be written with `writeBatch`. Call `finish()` to deliver the footer or `abort()` after a failed write. A borrowed sink stays with its caller; a file output closes on completion. `storeIncompressiblePages` lets V2 pages store raw values when compression provides no size benefit. Existing writer options retain their previous default layout.
 
 
+For flat projections, a scan can prune disjoint data pages using the predicate
+column index and each selected column's own offset index. Equality and membership
+queries also consult supported Bloom filters. A dictionary page is fetched once
+per selected column. Missing or unsupported indexes fall back to full decoding.
+
+Import `web.dart` for typed Blob, OPFS and IndexedDB adapters.
+`format.dart` exposes wire metadata and page headers. `advanced.dart` includes
+physical row groups, file strategies and writer checkpoints. The v0.2 symbols
+used in the older examples below are available from `package:parquet/compat.dart`.
+
 ## Requirements
 
 - Dart SDK 3.13.5 or newer.
@@ -42,14 +52,9 @@ Future<List<String?>> labels(File file) async {
 
 ## Installation
 
-```yaml
-dependencies:
-  parquet: ^0.2.1
-```
-
-```sh
-dart pub get
-```
+For the v3 source preview, clone this branch and run `dart pub get`. Its
+`pubspec_overrides.yaml` pins the five cooperating source revisions. Applications
+testing the Git preview must put those same overrides in their root package.
 
 ## Quick start
 
@@ -58,7 +63,7 @@ dart pub get
 ```dart
 import 'dart:io';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/compat.dart';
 
 void main() {
   final reader = ParquetReader.fromBytes(File('data.parquet').readAsBytesSync());

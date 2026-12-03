@@ -1,7 +1,7 @@
 /// Web implementation of [writeParquetTableToFile] using blit's OPFS backend.
 library;
 
-import 'package:blit/blit.dart' show FileMode, FileOptions, blit;
+import 'package:blit/blit.dart' show BlitFile, BlitOpenMode;
 
 import '../table/table.dart';
 import 'writer.dart';
@@ -21,12 +21,12 @@ Future<void> writeParquetTableToFile(
   bool create = true,
 }) async {
   final bytes = writeParquetTable(table, options: options);
-  final file = await blit.open(
+  final file = await BlitFile.open(
     path,
-    options: FileOptions(mode: FileMode.readWrite, create: create),
+    mode: create ? BlitOpenMode.openOrCreate : BlitOpenMode.readWriteExisting,
   );
   try {
-    await file.writeAt(0, bytes);
+    await file.writeAllAt(0, bytes);
     await file.truncate(bytes.length);
     await file.flush();
   } finally {

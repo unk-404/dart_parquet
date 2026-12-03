@@ -10,11 +10,11 @@ ParquetColumn takeColumnRows(ParquetColumn column, List<int> rows) {
     if (column.isNull(rows[i])) validity.setNull(i);
   }
   if (column is Int32Column) {
-    return Int32Column(
-      name: column.name,
-      values: Int32List.fromList([for (final row in rows) column.values[row]]),
-      validity: validity,
-    );
+    final values = Int32List(rows.length);
+    for (var i = 0; i < rows.length; i++) {
+      values[i] = column.values[rows[i]];
+    }
+    return Int32Column(name: column.name, values: values, validity: validity);
   }
   if (column is Int64Column) {
     final values = Int64Buffer(rows.length);
@@ -25,22 +25,18 @@ ParquetColumn takeColumnRows(ParquetColumn column, List<int> rows) {
     return Int64Column(name: column.name, values: values, validity: validity);
   }
   if (column is Float32Column) {
-    return Float32Column(
-      name: column.name,
-      values: Float32List.fromList([
-        for (final row in rows) column.values[row],
-      ]),
-      validity: validity,
-    );
+    final values = Float32List(rows.length);
+    for (var i = 0; i < rows.length; i++) {
+      values[i] = column.values[rows[i]];
+    }
+    return Float32Column(name: column.name, values: values, validity: validity);
   }
   if (column is Float64Column) {
-    return Float64Column(
-      name: column.name,
-      values: Float64List.fromList([
-        for (final row in rows) column.values[row],
-      ]),
-      validity: validity,
-    );
+    final values = Float64List(rows.length);
+    for (var i = 0; i < rows.length; i++) {
+      values[i] = column.values[rows[i]];
+    }
+    return Float64Column(name: column.name, values: values, validity: validity);
   }
   if (column is BooleanColumn) {
     final bits = Uint8List((rows.length + 7) >> 3);
@@ -75,31 +71,25 @@ ParquetColumn takeColumnRows(ParquetColumn column, List<int> rows) {
     );
   }
   if (column is FixedLenColumn) {
-    final data = <int>[];
-    for (final row in rows) {
-      for (var j = 0; j < column.width; j++) {
-        data.add(column.data[row * column.width + j]);
-      }
+    final width = column.width;
+    final data = Uint8List(rows.length * width);
+    for (var i = 0; i < rows.length; i++) {
+      data.setRange(i * width, (i + 1) * width, column.data, rows[i] * width);
     }
     return FixedLenColumn(
       name: column.name,
-      data: Uint8List.fromList(data),
+      data: data,
       width: column.width,
       validity: validity,
     );
   }
   if (column is Int96Column) {
-    final data = <int>[];
-    for (final row in rows) {
-      for (var j = 0; j < 12; j++) {
-        data.add(column.data[row * 12 + j]);
-      }
+    final width = 12;
+    final data = Uint8List(rows.length * width);
+    for (var i = 0; i < rows.length; i++) {
+      data.setRange(i * width, (i + 1) * width, column.data, rows[i] * width);
     }
-    return Int96Column(
-      name: column.name,
-      data: Uint8List.fromList(data),
-      validity: validity,
-    );
+    return Int96Column(name: column.name, data: data, validity: validity);
   }
   if (column is StructColumn) {
     return StructColumn(

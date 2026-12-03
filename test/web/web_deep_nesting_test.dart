@@ -8,7 +8,7 @@
 @TestOn('browser')
 library;
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 import 'deep_fixture_expectations.dart';

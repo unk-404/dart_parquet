@@ -136,7 +136,7 @@ final class BloomFilterHeader {
 
 /// One Parquet Split Block Bloom Filter.
 final class ParquetBloomFilter {
-  /// Wraps an existing bitset (its length must be a power-of-two multiple of
+  /// Wraps an existing bitset (its length must be a positive multiple of
   /// 32 bytes).
   ParquetBloomFilter.fromBitset(this.bitset)
     : numBytes = bitset.length,
@@ -251,11 +251,11 @@ final class ParquetBloomFilter {
   }
 
   static void _validateSize(int numBytes) {
-    if (numBytes < 32 || (numBytes & (numBytes - 1)) != 0) {
+    if (numBytes < 32 || numBytes % 32 != 0) {
       throw ArgumentError.value(
         numBytes,
         'numBytes',
-        'Bloom filter size must be a power of two and at least 32 bytes',
+        'Bloom filter size must be a positive multiple of 32 bytes',
       );
     }
   }

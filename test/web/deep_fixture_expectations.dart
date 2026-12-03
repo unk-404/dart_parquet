@@ -7,7 +7,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 // ---------------------------------------------------------------------------

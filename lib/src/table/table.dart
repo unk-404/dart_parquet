@@ -84,8 +84,9 @@ final class ParquetRow {
   /// Reads the original base-ten scale and signed unscaled integer.
   ({BigInt unscaled, int scale}) decimalAt(List<String> path) {
     final type = table.schema.columnByPath(path)?.logicalType;
-    if (type is! DecimalLogicalType)
+    if (type is! DecimalLogicalType) {
       throw ArgumentError('Expected DECIMAL at $path');
+    }
     final value = valueAt(path);
     if (value is Uint8List) {
       if (value.isEmpty) throw FormatException('Empty DECIMAL at $path');

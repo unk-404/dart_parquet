@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/util/int64.dart';
 import 'package:test/test.dart';
 

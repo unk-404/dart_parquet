@@ -48,8 +48,16 @@ final class ColumnPredicate extends ParquetPredicate {
     if (chunk == null) return true;
     final stats = chunk.statistics;
     if (stats == null) return true;
+    return mayMatchStatistics(chunk, stats, chunk.numValues);
+  }
+
+  /// Applies the same conservative comparison to row-group or page bounds.
+  bool mayMatchStatistics(
+    ColumnChunkMetaData chunk,
+    Statistics stats,
+    int numValues,
+  ) {
     final nullCount = stats.nullCount;
-    final numValues = chunk.numValues;
     switch (operator) {
       case FilterOperator.isNull:
         return nullCount == null || nullCount > 0;
@@ -60,6 +68,12 @@ final class ColumnPredicate extends ParquetPredicate {
     }
     final descriptor = chunk.descriptor;
     if (descriptor == null || descriptor.maxRepLevel > 0) return true;
+    if ((descriptor.physicalType == PhysicalType.float ||
+            descriptor.physicalType == PhysicalType.double) &&
+        operator == FilterOperator.notEq &&
+        stats.nanCount != 0) {
+      return true;
+    }
     final logical = descriptor.logicalType;
     if (logical?.kind == LogicalTypeKind.decimal ||
         logical is IntegerLogicalType && !logical.isSigned) {
@@ -70,15 +84,32 @@ final class ColumnPredicate extends ParquetPredicate {
         (stats.minValue == null || stats.maxValue == null)) {
       return true;
     }
-    final min = _decode(chunk, stats.minValue ?? stats.min);
-    final max = _decode(chunk, stats.maxValue ?? stats.max);
+    if (descriptor.physicalType == PhysicalType.fixedLenByteArray &&
+        (logical?.kind == LogicalTypeKind.float16 ||
+            descriptor.node.convertedType == ConvertedType.interval)) {
+      return true;
+    }
+    if (!chunk.hasTypeOrder &&
+        (descriptor.physicalType == PhysicalType.byteArray ||
+            descriptor.physicalType == PhysicalType.fixedLenByteArray)) {
+      return true;
+    }
+    final min = _decode(
+      chunk,
+      chunk.hasTypeOrder ? stats.minValue ?? stats.min : stats.min,
+    );
+    final max = _decode(
+      chunk,
+      chunk.hasTypeOrder ? stats.maxValue ?? stats.max : stats.max,
+    );
     if (min == null ||
         max == null ||
         min is double && min.isNaN ||
-        max is double && max.isNaN)
+        max is double && max.isNaN) {
       return true;
+    }
     if (operator == FilterOperator.inSet) return _inRange(min, max);
-    final target = _coerce(value, min);
+    final target = value;
     if (target == null) return true;
     final cmpMin = _compareValues(min, target);
     final cmpMax = _compareValues(max, target);
@@ -99,11 +130,11 @@ final class ColumnPredicate extends ParquetPredicate {
     final values = value;
     if (values is! Iterable) return true;
     for (final item in values) {
-      final target = _coerce(item, min);
+      final target = item;
       if (target != null) {
         final cmpMin = _compareValues(min, target);
         final cmpMax = _compareValues(max, target);
-        if (cmpMin != null && cmpMax != null && cmpMin <= 0 && cmpMax >= 0) {
+        if (cmpMin == null || cmpMax == null || cmpMin <= 0 && cmpMax >= 0) {
           return true;
         }
       }
@@ -116,8 +147,9 @@ final class ColumnPredicate extends ParquetPredicate {
     final actual = row.valueAt(path);
     if (actual == null) return _matchValue(null);
     final type = row.table.schema.columnByPath(path)?.logicalType;
-    if (type is IntegerLogicalType && !type.isSigned)
+    if (type is IntegerLogicalType && !type.isSigned) {
       return _matchValue(row.integerAt(path));
+    }
     if (type is DecimalLogicalType &&
         (value is num || value is BigInt || operator == FilterOperator.inSet)) {
       return _matchValue(row.decimalAt(path).unscaled);
@@ -140,6 +172,9 @@ final class ColumnPredicate extends ParquetPredicate {
       return values.any((item) => _equal(actual, item));
     }
     final target = value;
+    if (actual is double && actual.isNaN || target is double && target.isNaN) {
+      return operator == FilterOperator.notEq;
+    }
     final cmp = _compareValues(actual, target);
     if (cmp == null) return false;
     return switch (operator) {
@@ -210,7 +245,7 @@ Object? _decode(ColumnChunkMetaData chunk, Uint8List? raw) {
         if (raw.length < 8) return null;
         final lo = data.getUint32(0, Endian.little);
         final hi = data.getUint32(4, Endian.little);
-        return _Int64Value(lo, hi);
+        return ((BigInt.from(hi) << 32) | BigInt.from(lo)).toSigned(64);
       case PhysicalType.float:
         return raw.length >= 4 ? data.getFloat32(0, Endian.little) : null;
       case PhysicalType.double:
@@ -227,25 +262,15 @@ Object? _decode(ColumnChunkMetaData chunk, Uint8List? raw) {
   }
 }
 
-Object? _coerce(Object? value, Object min) {
-  if (value is int && min is _Int64Value) return _Int64Value.fromInt(value);
-  return value;
-}
-
 int? _compareValues(Object? a, Object? b) {
   if (a == null || b == null) return null;
-  if (a is _Int64Value) {
-    if (b is _Int64Value) return a.compareTo(b);
-    if (b is int) return a.compareTo(_Int64Value.fromInt(b));
-  }
-  if (b is _Int64Value && a is int) {
-    return _Int64Value.fromInt(a).compareTo(b);
-  }
   if (a is BigInt && b is BigInt) return a.compareTo(b);
   if (a is BigInt && b is int) return a.compareTo(BigInt.from(b));
   if (a is int && b is BigInt) return BigInt.from(a).compareTo(b);
   if (a is num && b is num) return a == b ? 0 : a.compareTo(b);
-  if (a is String && b is String) return a.compareTo(b);
+  if (a is String && b is String) {
+    return a == b ? 0 : _bytesCompare(utf8.encode(a), utf8.encode(b));
+  }
   if (a is bool && b is bool) {
     if (a == b) return 0;
     return a ? 1 : -1;
@@ -258,7 +283,10 @@ int? _compareValues(Object? a, Object? b) {
   return null;
 }
 
-bool _equal(Object? a, Object? b) => _compareValues(a, b) == 0;
+bool _equal(Object? a, Object? b) {
+  if (a is double && a.isNaN || b is double && b.isNaN) return false;
+  return _compareValues(a, b) == 0;
+}
 
 int _bytesCompare(List<int> a, List<int> b) {
   final n = a.length < b.length ? a.length : b.length;
@@ -273,8 +301,7 @@ int _bytesCompare(List<int> a, List<int> b) {
 extension ParquetTablePredicate on ParquetTable {
   /// Returns a table containing only rows matching [predicate].
   ///
-  /// Nested columns are not filtered in v0.1.2; use the columnar API plus a
-  /// row mask if you need nested row selection.
+  /// Retains the children and validity of each selected nested row.
   ParquetTable filterRows(ParquetPredicate predicate) {
     final rows = <int>[
       for (var i = 0; i < numRows; i++)
@@ -287,30 +314,4 @@ extension ParquetTablePredicate on ParquetTable {
       numRows: rows.length,
     );
   }
-}
-
-final class _Int64Value implements Comparable<_Int64Value> {
-  const _Int64Value(this.lo, this.hi);
-  factory _Int64Value.fromInt(int value) {
-    final big = BigInt.from(value);
-    final unsigned = big < BigInt.zero ? big + (BigInt.one << 64) : big;
-    return _Int64Value(
-      (unsigned & BigInt.from(0xFFFFFFFF)).toInt(),
-      ((unsigned >> 32) & BigInt.from(0xFFFFFFFF)).toInt(),
-    );
-  }
-
-  final int lo;
-  final int hi;
-
-  bool get isNegative => (hi & 0x80000000) != 0;
-
-  BigInt get big {
-    final unsigned =
-        BigInt.from(hi) * BigInt.from(0x100000000) + BigInt.from(lo);
-    return isNegative ? unsigned - (BigInt.one << 64) : unsigned;
-  }
-
-  @override
-  int compareTo(_Int64Value other) => big.compareTo(other.big);
 }

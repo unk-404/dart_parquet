@@ -9,7 +9,7 @@ subtitle = "{platform|local} · commit {commit}"
 footer = "Generated from {rows} rows"
 width = 920
 theme = "pastel"
-max_rows = 20
+max_rows = 22
 
 [[series]]
 label = "JIT"
@@ -109,6 +109,18 @@ label = "Nested read · Snappy · 4 workers"
 value = "value * 730900"
 unit = "B/s"
 group = "Read"
+
+[[row]]
+id = "read scan.indexed.sparse"
+label = "Indexed query · 4 rows in 2 ranges"
+unit = "ops/s"
+group = "Scan"
+
+[[row]]
+id = "read scan.indexed.prefix"
+label = "Indexed query · LIMIT 1"
+unit = "ops/s"
+group = "Scan"
 
 [[row]]
 id = "read read.metadata.snappy"

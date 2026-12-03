@@ -4,7 +4,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/format/page_header.dart';
 import 'package:parquet/src/util/bytes.dart';
 import 'package:parquet/src/util/int64.dart';

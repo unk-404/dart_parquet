@@ -2,9 +2,11 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:typed_data';
 
 import 'column/page_reader.dart';
+import 'column/column_builder.dart';
 import 'format/footer.dart';
 import 'format/logical_type.dart' show TimeUnit, TimestampLogicalType;
 import 'io/source.dart';
@@ -24,6 +26,7 @@ import 'util/bytes.dart' show Bytes;
 import 'parallel/worker_pool.dart';
 
 part 'scan.dart';
+part 'indexed_scan.dart';
 
 /// Predicate over row-group metadata used for statistics pruning.
 typedef RowGroupFilter = bool Function(RowGroupMetaData rowGroup);
@@ -531,8 +534,9 @@ Future<Footer> _readFooterAsync(ParquetSource source) async {
         const ReadRange(0, 4),
         ReadRange(length - count, count),
       ]);
-      if (pair.length != 2 || pair[0].length != 4 || pair[1].length != count)
+      if (pair.length != 2 || pair[0].length != 4 || pair[1].length != count) {
         throw ParquetEofException('Incomplete footer ranges');
+      }
       header = pair[0];
       tail = pair[1];
     }

@@ -6,7 +6,7 @@
 /// `dart:io`/`dart:ffi` dependency in the shared graph.
 library;
 
-import 'package:blit/blit.dart'
+import 'package:blit/compat.dart'
     show BlitFile, Bytes, FileMode, FileOptions, blit;
 
 import '../util/errors.dart';

@@ -1,4 +1,4 @@
-import 'package:blit/blit.dart';
+import 'package:blit/compat.dart';
 
 Future<BlitFile> openBytesFile(
   String path, {

@@ -47,6 +47,7 @@ final class ParquetMetadata {
         fileMetadata.rowGroups[i],
         effectiveSchema,
         rowGroupIndex: i,
+        columnOrders: fileMetadata.columnOrders,
       );
       if (group.numRows < 0) {
         throw ParquetFormatException('row group $i has negative num_rows');
@@ -137,6 +138,7 @@ final class RowGroupMetaData {
     RowGroup rowGroup,
     ParquetSchema schema, {
     int rowGroupIndex = 0,
+    List<ColumnOrder>? columnOrders,
   }) {
     if (rowGroup.columns.length != schema.numColumns) {
       throw ParquetFormatException(
@@ -157,7 +159,12 @@ final class RowGroupMetaData {
           '"${path.join('.')}" which is not a leaf in the schema',
         );
       }
-      columns.add(ColumnChunkMetaData._(chunk, descriptor));
+      final orders = columnOrders;
+      final typeOrdered =
+          orders != null &&
+          descriptor.leafIndex < orders.length &&
+          orders[descriptor.leafIndex].kind == ColumnOrderKind.typeOrder;
+      columns.add(ColumnChunkMetaData._(chunk, descriptor, typeOrdered));
     }
 
     return RowGroupMetaData._(
@@ -224,7 +231,7 @@ final class RowGroupMetaData {
 
 /// Metadata for one column chunk, bound to its schema leaf.
 final class ColumnChunkMetaData {
-  ColumnChunkMetaData._(ColumnChunk chunk, this.descriptor)
+  ColumnChunkMetaData._(ColumnChunk chunk, this.descriptor, this.hasTypeOrder)
     : filePath = chunk.filePath,
       fileOffset = chunk.fileOffset,
       path = List<String>.unmodifiable(chunk.metaData.pathInSchema),
@@ -247,6 +254,9 @@ final class ColumnChunkMetaData {
       offsetIndexLength = chunk.offsetIndexLength,
       columnIndexOffset = chunk.columnIndexOffset,
       columnIndexLength = chunk.columnIndexLength;
+
+  /// Whether modern min/max bounds use the declared logical type order.
+  final bool hasTypeOrder;
 
   /// Schema leaf this chunk belongs to.
   final ColumnDescriptor? descriptor;

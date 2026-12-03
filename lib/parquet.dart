@@ -1,41 +1,31 @@
-/// Pure Dart Apache Parquet reader with VM and Web support.
-///
-/// ```dart
-/// import 'dart:io';
-/// import 'package:parquet/parquet.dart';
-///
-/// final bytes = File('data.parquet').readAsBytesSync();
-/// final reader = ParquetReader.fromBytes(bytes);
-/// final table = reader.readTableSync();
-/// print(table['name'].value(0));
-/// ```
+/// Columnar Parquet queries, Dart model mapping and streaming writes.
 library;
 
 export 'src/facade.dart';
 export 'src/row_adapter.dart';
-export 'src/format/enums.dart'
+export 'src/reader.dart'
     show
-        BoundaryOrder,
-        CompressionType,
-        ConvertedType,
-        Encoding,
-        FieldRepetitionType,
-        PageType,
-        PhysicalType;
-export 'src/cdc/cdc.dart';
-export 'src/feature.dart';
+        ParquetReaderOptions,
+        ParquetScan,
+        ParquetSyncScan,
+        ParquetSyncReader,
+        FieldPath,
+        field,
+        TypedParquetRow;
+export 'src/io/source.dart'
+    show ParquetSource, SyncParquetSource, ParquetRangeSource, ReadRange;
+export 'src/format/enums.dart'
+    show CompressionType, PhysicalType, FieldRepetitionType;
 export 'src/format/logical_type.dart';
-export 'src/io/io.dart';
-export 'src/io/source.dart';
-export 'src/metadata/file_metadata_codec.dart';
-export 'src/metadata/metadata.dart';
+export 'src/metadata/metadata.dart'
+    show ParquetMetadata, RowGroupMetaData, ColumnChunkMetaData;
 export 'src/predicate/predicate.dart';
-export 'src/reader.dart';
 export 'src/schema/schema.dart';
 export 'src/table/column.dart';
-export 'src/table/record_batch.dart';
+export 'src/table/record_batch.dart' show RecordBatch;
 export 'src/table/table.dart';
-export 'src/variant/variant.dart';
-export 'src/writer/writer.dart';
-export 'src/util/bytes.dart' show Bytes, Uint64;
+export 'src/writer/schema_builder.dart';
+export 'src/writer/stream_writer.dart' show ParquetStreamWriter;
+export 'src/writer/writer_options.dart';
+export 'src/util/bytes.dart' show Bytes;
 export 'src/util/errors.dart';

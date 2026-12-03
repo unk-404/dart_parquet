@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/util/int64.dart';
 import 'package:parquet/src/writer/bloom_filter.dart';
 import 'package:parquet/src/writer/shredder.dart';

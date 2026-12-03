@@ -42,7 +42,8 @@ final class ParquetStreamWriter {
     ParquetSchema schema,
     BlitFile file, {
     ParquetWriterOptions options = const ParquetWriterOptions(),
-  }) : this._new(schema, file, null, false, null, options);
+    bool takeOwnership = false,
+  }) : this._new(schema, file, null, takeOwnership, null, options);
 
   /// Sequential output. Each addStream completes before later bytes are appended.
   ParquetStreamWriter.toSink(
@@ -57,7 +58,7 @@ final class ParquetStreamWriter {
     this.schema,
     this._file,
     this._sink,
-    this._ownsSink,
+    this._ownsOutput,
     this._flushSink,
     this.options,
   ) {
@@ -75,7 +76,7 @@ final class ParquetStreamWriter {
     this.options,
     Map<int, Object?> resumedRaw,
   ) : _sink = null,
-      _ownsSink = false,
+      _ownsOutput = false,
       _flushSink = null,
       _resumedVersion = resumedRaw[1],
       _resumedKeyValueMetadata = resumedRaw[5],
@@ -158,13 +159,13 @@ final class ParquetStreamWriter {
       _file ?? (throw StateError('Writer targets a sequential sink'));
   final BlitFile? _file;
   final StreamSink<List<int>>? _sink;
-  final bool _ownsSink;
+  final bool _ownsOutput;
   final Future<void> Function()? _flushSink;
   bool _aborted = false;
   Object? _error;
   StackTrace? _stack;
   Future<void>? _aborting;
-  Future<void>? _closingSink;
+  Future<void>? _closingOutput;
 
   /// Options for every row group.
   final ParquetWriterOptions options;
@@ -217,11 +218,11 @@ final class ParquetStreamWriter {
   Future<void> _abort() async {
     _aborted = true;
     await _tail;
-    if (_ownsSink) await _closeSink();
+    if (_ownsOutput) await _closeOutput();
   }
 
-  Future<void> _closeSink() =>
-      _closingSink ??= _sink!.close().then<void>((_) {});
+  Future<void> _closeOutput() =>
+      _closingOutput ??= _file?.close() ?? _sink!.close().then<void>((_) {});
 
   /// Writes the footer, flushes, and optionally closes [file].
   ///
@@ -381,10 +382,10 @@ final class ParquetStreamWriter {
     if (_file case final file?) {
       await file.truncate(_position);
       await file.flush();
-      if (close && !file.isClosed) await file.close();
+      if ((close || _ownsOutput) && !file.isClosed) await _closeOutput();
     } else {
       await _flushSink?.call();
-      if (close || _ownsSink) await _closeSink();
+      if (close || _ownsOutput) await _closeOutput();
     }
   }
 

@@ -6,7 +6,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 // ignore: implementation_imports
 import 'package:parquet/src/format/page_header.dart';
 import 'package:parquet/src/util/bytes.dart';

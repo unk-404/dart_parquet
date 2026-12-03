@@ -9,7 +9,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 import '../web/deep_fixture_expectations.dart';

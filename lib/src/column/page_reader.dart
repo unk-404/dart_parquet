@@ -29,6 +29,15 @@ final class DecodedColumnChunk {
     required this.values,
   });
 
+  factory DecodedColumnChunk.empty(ColumnDescriptor descriptor) =>
+      DecodedColumnChunk(
+        numValues: 0,
+        presentCount: 0,
+        repLevels: null,
+        defLevels: null,
+        values: _emptyValues(descriptor.physicalType, descriptor.typeLength),
+      );
+
   /// Number of level entries (including nulls/empty lists).
   final int numValues;
 
@@ -76,13 +85,7 @@ final class ColumnChunkReader {
   }
 
   /// An empty chunk for a zero-row row group.
-  DecodedColumnChunk _emptyChunk() => DecodedColumnChunk(
-    numValues: 0,
-    presentCount: 0,
-    repLevels: null,
-    defLevels: null,
-    values: _emptyValues(descriptor.physicalType, descriptor.typeLength),
-  );
+  DecodedColumnChunk _emptyChunk() => DecodedColumnChunk.empty(descriptor);
 
   ReadRange? get range {
     if (metadata.numValues == 0) return null;
@@ -129,8 +132,13 @@ final class ColumnChunkReader {
   /// chunk are also decoded into one pre-sized buffer. Other shapes (nested,
   /// DELTA, BYTE_STREAM_SPLIT, ALP, PLAIN BOOLEAN, mixed encodings) keep the
   /// page-by-page path and still produce identical [DecodedColumnChunk] data.
-  DecodedColumnChunk decode(Bytes chunk) {
-    final pages = _scanPages(chunk);
+  DecodedColumnChunk decode(Bytes chunk) => _decodePages(_scanPages(chunk));
+
+  /// Reads dictionary and data-page ranges without concatenating the page bodies.
+  DecodedColumnChunk decodeRanges(List<Bytes> ranges) =>
+      _decodePages([for (final range in ranges) ..._scanPages(range)]);
+
+  DecodedColumnChunk _decodePages(List<_ScannedPage> pages) {
     var dataPageCount = 0;
     var totalEntries = 0;
     var valueByteCapacity = 0;

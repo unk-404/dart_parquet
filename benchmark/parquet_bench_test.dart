@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:benchmark_test/benchmark_test.dart';
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 Uint8List _read(String name) =>
@@ -16,8 +16,16 @@ void main() {
   late Uint8List nestedSnappy;
   late ParquetTable flatTable;
   late ParquetTable nestedTable;
+  late ParquetSyncReader indexed;
+  final label = field('label');
+  final sparse = field('id').isIn([1, 2, 571, 575]);
 
   setUpAll(() {
+    indexed = Parquet.openSync(
+      ParquetSyncInput.bytes(
+        File('test/fixtures/v3_mixed_pages.parquet').readAsBytesSync(),
+      ),
+    );
     flatSnappy = _read('flat_snappy.parquet');
     flatZstd = _read('flat_zstd.parquet');
     flatBrotli = _read('flat_brotli.parquet');
@@ -27,7 +35,21 @@ void main() {
     nestedTable = ParquetReader.fromBytes(nestedSnappy).readTableSync();
   });
 
+  tearDownAll(() => indexed.close());
+
   group('read', () {
+    benchmark(
+      'scan.indexed.sparse',
+      () => indexed.scan(columns: [label], where: sparse).collect(),
+      minDuration: const Duration(seconds: 2),
+      minSamples: 10,
+    );
+    benchmark(
+      'scan.indexed.prefix',
+      () => indexed.scan(columns: [label], limit: 1).collect(),
+      minDuration: const Duration(seconds: 2),
+      minSamples: 10,
+    );
     benchmark(
       'read.flat.snappy',
       () => ParquetReader.fromBytes(flatSnappy).readTableSync(),

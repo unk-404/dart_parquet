@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import '../support/blit_file.dart';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 import 'writer_test_utils.dart';

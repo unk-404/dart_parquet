@@ -11,9 +11,8 @@ import 'dart:typed_data';
 
 // ignore: implementation_imports
 import 'package:blit/blit.dart' show BlitIOException;
-// ignore: implementation_imports
-import 'package:blit/src/io/web/js.dart' show JsBlob;
-import 'package:parquet/parquet.dart';
+import 'package:parquet/web.dart' show ParquetWeb;
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 import 'fixture_expectations.dart';
@@ -26,7 +25,12 @@ var _pathCounter = 0;
 String _uniquePath(String prefix) =>
     '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_pathCounter++}';
 
-JsBlob _blob(Uint8List bytes) => JsBlob(<JSAny>[bytes.toJS].toJS);
+@JS('Blob')
+extension type _TestBlob._(JSObject _) implements JSObject {
+  external factory _TestBlob(JSArray<JSAny> parts);
+}
+
+_TestBlob _blob(Uint8List bytes) => _TestBlob(<JSAny>[bytes.toJS].toJS);
 
 void main() {
   tearDown(() async {
@@ -58,6 +62,34 @@ void main() {
     }
     _opfsPaths.clear();
     _idbPaths.clear();
+  });
+
+  test('v3 Blob, OPFS and IndexedDB round trips', () async {
+    final original = await Parquet.open(
+      ParquetWeb.blob(_blob(webFixture('flat_zstd.parquet')), cacheLimit: 0),
+    );
+    try {
+      final table = await original.scan().collect();
+      final path = _uniquePath('v3-source');
+      _opfsPaths.add(path);
+      _idbPaths.add(path);
+      for (final (output, input) in [
+        (ParquetWeb.opfsOutput(path), ParquetWeb.opfs(path)),
+        (ParquetWeb.indexedDbOutput(path), ParquetWeb.indexedDb(path)),
+      ]) {
+        final writer = await Parquet.writer(output, schema: table.schema);
+        await writer.writeRowGroup(table);
+        await writer.finish();
+        final reader = await Parquet.open(input);
+        try {
+          expectFlatTable(await reader.scan().collect());
+        } finally {
+          await reader.close();
+        }
+      }
+    } finally {
+      await original.close();
+    }
   });
 
   group('Blob/File source', () {

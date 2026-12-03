@@ -3,7 +3,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/compression/registry.dart';
 import 'package:parquet/src/encodings/levels.dart';
 import 'package:parquet/src/format/page_header.dart';

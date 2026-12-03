@@ -3,20 +3,20 @@ dependency_overrides:
   blit:
     git:
       url: https://github.com/unk-404/dart_blit
-      ref: f086aa2cd75577bcf92b860cfa0b5ee255053ff0
+      ref: 1188c110ca1c5633aeda8b979c9d8e6ef96e5a9f
   snappy_neo:
     git:
       url: https://github.com/unk-404/dart_snappy
-      ref: 2d03ff1d4ee634b4cb2ea14d0c804e95b12b8bd9
+      ref: cfd297d66d880403045ffe43b0581a99432c898d
   zstd_neo:
     git:
       url: https://github.com/unk-404/dart_zstd
-      ref: 30bb583e9872fc937dbbcbef7fa0089fc3c782d8
+      ref: 87899d963a8fd7594912d951631e909084821033
   lzo_neo:
     git:
       url: https://github.com/unk-404/dart_lzo
-      ref: 87d72b420dd147550519a50b1fdb92f47c274bdb
+      ref: 7b5bf784621b6a9c767ec256aa56e7b3362b1810
   brotli_neo:
     git:
       url: https://github.com/unk-404/dart_brotli
-      ref: 2a3d230f171dac21adc8d998fe6a189f8f5cf267
+      ref: 4f1846cbec6a90ebc1882dece8ec07f25fa8579c

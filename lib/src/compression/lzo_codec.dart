@@ -30,10 +30,11 @@ import 'hadoop_block_stream.dart';
 final class LzoCodec implements CompressionCodec {
   LzoCodec();
 
-  /// A single reusable codec: [lzo.Lzo1x] keeps its compression work memory
+  /// A single reusable codec: [lzo.LzoBlockCodec] keeps its compression work memory
   /// between calls. It is not reentrant, but every public method here is
   /// synchronous, so calls cannot interleave.
-  final lzo.Lzo1x _lzo = lzo.Lzo1x();
+  static const _config = lzo.LzoBlockCodec.lzo1x();
+  final _lzo = _config.openSession();
 
   /// Block size used by [encode]; matches hadoop-lzo's default 128 KiB block
   /// (its chunks inside a block are 64 KiB, but our decoder accepts any split).
@@ -58,7 +59,7 @@ final class LzoCodec implements CompressionCodec {
 
     try {
       final output = Uint8List(uncompressedSize);
-      final written = _lzo.decompressInto(input.asUint8List(), output);
+      final written = _lzo.decodeInto(input.asUint8List(), output);
       if (written != uncompressedSize) {
         throw ParquetFormatException(
           'lzo decoded $written bytes, page header declares $uncompressedSize',
@@ -83,8 +84,8 @@ final class LzoCodec implements CompressionCodec {
     final full = input.length ~/ encodeBlockSize;
     final remainder = input.length % encodeBlockSize;
     final size =
-        full * (8 + lzo.Lzo1x.compressBound(encodeBlockSize)) +
-        (remainder == 0 ? 0 : 8 + lzo.Lzo1x.compressBound(remainder));
+        full * (8 + _config.maxEncodedLength(encodeBlockSize)) +
+        (remainder == 0 ? 0 : 8 + _config.maxEncodedLength(remainder));
     final out = Uint8List(size);
     final header = ByteData.sublistView(out);
     var position = 0;
@@ -93,7 +94,7 @@ final class LzoCodec implements CompressionCodec {
           ? input.length - offset
           : encodeBlockSize;
       final block = input.slice(offset, offset + count);
-      final written = _lzo.compressInto(
+      final written = _lzo.encodeInto(
         block.asUint8List(),
         Uint8List.sublistView(out, position + 8),
       );
@@ -105,5 +106,5 @@ final class LzoCodec implements CompressionCodec {
   });
 
   int _decodeChunk(Bytes chunk, Uint8List destination) =>
-      _lzo.decompressInto(chunk.asUint8List(), destination);
+      _lzo.decodeInto(chunk.asUint8List(), destination);
 }

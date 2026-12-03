@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:blit/blit.dart' show Bytes;
 import 'package:dart_lz4/dart_lz4.dart' as lz4;
-import 'package:lzo_neo/lzo_neo.dart' as lzo;
+import 'package:lzo_neo/compat.dart' as lzo;
 import 'package:parquet/src/compression/compression.dart';
 import 'package:parquet/src/format/enums.dart';
 import 'package:parquet/src/util/errors.dart';

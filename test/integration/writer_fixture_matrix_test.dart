@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 import 'writer_test_utils.dart';

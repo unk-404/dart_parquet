@@ -3,7 +3,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:test/test.dart';
 
 ParquetTable _table({int rows = 2000}) {

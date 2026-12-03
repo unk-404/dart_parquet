@@ -37,8 +37,7 @@ typedef HttpRangeFetcher = Future<Bytes> Function(int offset, int length);
 
 /// Asynchronous [ParquetSource] over HTTP Range requests.
 ///
-/// [length] is fetched lazily once and cached. Reads are not coalesced or
-/// cached; wrap the fetcher if you need that.
+/// Length is fetched lazily. Batched requests join nearby ranges while bounding overfetch.
 final class HttpRangeSource implements ParquetRangeSource {
   HttpRangeSource({required this.lengthProvider, required this.fetchRange});
 

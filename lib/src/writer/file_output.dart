@@ -25,7 +25,7 @@ Future<void> writeParquetTableToBytesFile(
   ParquetWriterOptions options = const ParquetWriterOptions(),
 }) async {
   final bytes = writeParquetTable(table, options: options);
-  await file.writeAt(0, bytes);
+  await file.writeAllAt(0, bytes);
   await file.truncate(bytes.length);
   await file.flush();
 }

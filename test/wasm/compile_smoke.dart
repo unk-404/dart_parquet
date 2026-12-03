@@ -14,7 +14,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 
 import '../web/web_fixtures.dart';
 

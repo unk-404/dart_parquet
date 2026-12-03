@@ -4,7 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/format/thrift.dart';
 import 'package:parquet/src/writer/bloom_filter.dart';
 import 'package:test/test.dart';
@@ -140,6 +140,17 @@ void main() {
   });
 
   group('serialization', () {
+    test('reads bitsets containing a non-power-of-two number of blocks', () {
+      final filter = ParquetBloomFilter.fromBitset(Uint8List(96));
+      final values = List.generate(50, (i) => utf8.encode('block-$i'));
+      for (final value in values) {
+        filter.addBytes(value);
+      }
+      final parsed = ParquetBloomFilter.read(Bytes.view(filter.toBytes()));
+      expect(parsed.blockCount, 3);
+      expect(values.every(parsed.mightContainBytes), isTrue);
+    });
+
     test('header and bitset round-trip through read()', () {
       final filter = ParquetBloomFilter.create(numValues: 500);
       for (var i = 0; i < 500; i++) {

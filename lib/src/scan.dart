@@ -8,6 +8,14 @@ final class FieldPath {
   FieldPath child(String name) => FieldPath._([...segments, name]);
   ColumnPredicate eq(Object value) =>
       ColumnPredicate.path(segments, FilterOperator.eq, value);
+  ColumnPredicate notEq(Object value) =>
+      ColumnPredicate.path(segments, FilterOperator.notEq, value);
+  ColumnPredicate ltEq(Object value) =>
+      ColumnPredicate.path(segments, FilterOperator.ltEq, value);
+  ColumnPredicate gtEq(Object value) =>
+      ColumnPredicate.path(segments, FilterOperator.gtEq, value);
+  ColumnPredicate isNotNull() =>
+      ColumnPredicate.path(segments, FilterOperator.isNotNull);
   ColumnPredicate lt(Object value) =>
       ColumnPredicate.path(segments, FilterOperator.lt, value);
   ColumnPredicate gt(Object value) =>
@@ -37,8 +45,9 @@ extension TypedParquetRow on ParquetRow {
     FieldPath field,
   ) {
     final type = table.schema.columnByPath(field.segments)?.logicalType;
-    if (type is! TimestampLogicalType)
+    if (type is! TimestampLogicalType) {
       throw ArgumentError('Expected TIMESTAMP at field');
+    }
     return (
       value: int64(field),
       unit: type.unit,
@@ -218,11 +227,18 @@ final class ParquetScan {
     var remaining = _limit;
     if (remaining == 0) return;
     for (final i in _indices) {
-      final table = await _reader._readProjected(
-        i,
-        _plan.physical,
-        _plan.where == null ? remaining : null,
-      );
+      final index = _IndexedScan(this, _reader.metadata.rowGroup(i), remaining);
+      final indexed = _reader._sync == null
+          ? await index.read(_reader._async!)
+          : index.readSync(_reader._sync);
+      final table =
+          indexed ??
+          await _reader._readProjected(
+            i,
+            _plan.physical,
+            _plan.where == null ? remaining : null,
+          );
+      if (table.numRows == 0) continue;
       for (final batch in _split(_plan.apply(table), remaining)) {
         yield batch;
         if (remaining != null) {
@@ -237,11 +253,15 @@ final class ParquetScan {
     var remaining = _limit;
     if (remaining == 0) return;
     for (final i in _indices) {
-      final table = _reader._readProjectedSync(
-        i,
-        _plan.physical,
-        _plan.where == null ? remaining : null,
-      );
+      final index = _IndexedScan(this, _reader.metadata.rowGroup(i), remaining);
+      final table =
+          index.readSync(_reader._sync!) ??
+          _reader._readProjectedSync(
+            i,
+            _plan.physical,
+            _plan.where == null ? remaining : null,
+          );
+      if (table.numRows == 0) continue;
       for (final batch in _split(_plan.apply(table), remaining)) {
         yield batch;
         if (remaining != null) {
@@ -252,7 +272,7 @@ final class ParquetScan {
     }
   }
 
-  Future<ParquetTable> collect() async => concatTables(
+  Future<ParquetTable> collect() async => _collectScan(
     _plan.output.schema,
     await batches().map((b) => b.toTable()).toList(),
   );
@@ -298,7 +318,7 @@ final class ParquetSyncScan {
   ParquetSyncScan._(this._scan);
   final ParquetScan _scan;
   Iterable<RecordBatch> batches() => _scan._syncBatches();
-  ParquetTable collect() => concatTables(_scan._plan.output.schema, [
+  ParquetTable collect() => _collectScan(_scan._plan.output.schema, [
     for (final b in batches()) b.toTable(),
   ]);
   Iterable<T> rows<T>(T Function(ParquetRow) read) sync* {
@@ -308,4 +328,19 @@ final class ParquetSyncScan {
       }
     }
   }
+}
+
+ParquetTable _collectScan(ParquetSchema schema, List<ParquetTable> tables) {
+  if (tables.isNotEmpty) return concatTables(schema, tables);
+  final leaves = {
+    for (final c in schema.columns) c.leafIndex: DecodedColumnChunk.empty(c),
+  };
+  return ParquetTable(
+    schema: schema,
+    numRows: 0,
+    columns: [
+      for (final node in schema.root.children)
+        buildNodeColumn(node, schema, leaves, 0),
+    ],
+  );
 }

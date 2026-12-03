@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import '../support/blit_file.dart';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/format/parquet_format.dart' show ColumnOrderKind;
 import 'package:test/test.dart';
 

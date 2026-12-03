@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:parquet/parquet.dart';
+import 'package:parquet/advanced.dart';
 import 'package:parquet/src/column/page_reader.dart';
 import 'package:parquet/src/table/nested_assembler.dart';
 import 'package:test/test.dart';

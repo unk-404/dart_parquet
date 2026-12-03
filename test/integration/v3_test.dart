@@ -6,10 +6,23 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:parquet/io.dart';
+import 'package:parquet/advanced.dart' show MemorySource, ParquetReader;
 import 'package:test/test.dart';
 
 void main() {
   final fixture = File('test/fixtures/v3_mixed_pages.parquet');
+  test(
+    'V1 legacy BIT_PACKED levels are MSB first and have no length prefix',
+    () {
+      // This independent 111-byte file has one optional INT32 field, five
+      // definition levels in 0xA8 (10101, then padding) and three PLAIN ints.
+      final table = Parquet.decode(
+        File('test/fixtures/v3_bitpacked_v1.parquet').readAsBytesSync(),
+      );
+      expect(table.rows.map((row) => row['value']), [10, null, -5, null, 7]);
+    },
+  );
+
   final id = field('id');
   final label = field('label');
 
@@ -92,6 +105,111 @@ void main() {
     },
   );
 
+  test(
+    'page indexes skip data bytes for a hidden filter, sparse IN and LIMIT',
+    () async {
+      final bytes = fixture.readAsBytesSync();
+      final source = _CountingSource(bytes);
+      final reader = Parquet.openSync(source);
+      final full = reader.scan(columns: [id, label]).collect();
+      final columns = reader.metadata.rowGroup(0).columns;
+      final fullData =
+          columns[0].totalCompressedSize + columns[1].totalCompressedSize;
+      try {
+        for (final predicate in [
+          id.gt(571),
+          id.isIn([1, 2, 571, 575]),
+        ]) {
+          final expected = full.rows
+              .where(predicate.matchesRow)
+              .map((row) => row.nullableString(label))
+              .toList();
+          source.bytesRead = 0;
+          expect(
+            reader
+                .scan(columns: [label], where: predicate)
+                .rows((row) => row.nullableString(label))
+                .toList(),
+            expected,
+          );
+          expect(source.bytesRead, lessThan(fullData));
+          final remote = await Parquet.open(
+            ParquetInput.ranges(
+              length: bytes.length,
+              read: (offset, length) async {
+                return Uint8List.sublistView(bytes, offset, offset + length);
+              },
+            ),
+          );
+          try {
+            final result = await remote
+                .scan(columns: [label], where: predicate)
+                .collect();
+            expect(
+              result.rows.map((row) => row.nullableString(label)),
+              expected,
+            );
+          } finally {
+            await remote.close();
+          }
+        }
+        source.bytesRead = 0;
+        expect(
+          reader
+              .scan(columns: [label], limit: 1)
+              .collect()
+              .rows
+              .single
+              .get(label),
+          isNull,
+        );
+        expect(source.bytesRead, lessThan(columns[1].totalCompressedSize));
+        final empty = reader.scan(columns: [label], limit: 0).collect();
+        expect(empty.numRows, 0);
+        expect(empty['label'], isA<BinaryColumn>());
+        expect(empty['label'].length, 0);
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+
+  test(
+    'a negative Bloom probe inside the string bounds skips the column body',
+    () async {
+      final encoded = Parquet.encode(
+        Parquet.decode(fixture.readAsBytesSync()),
+        options: const ParquetWriterOptions(writeBloomFilter: true),
+      );
+      final source = _CountingSource(encoded);
+      final reader = Parquet.openSync(source);
+      try {
+        final chunk = reader.metadata.rowGroup(0).columnByPath(['label'])!;
+        final bloom = chunk.readBloomFilter(source)!;
+        final key = List.generate(100, (i) => 'item-0190-absent-$i').firstWhere(
+          (s) => !bloom.mightContainBytes(Uint8List.fromList(s.codeUnits)),
+        );
+        source.bytesRead = 0;
+        final result = reader
+            .scan(columns: [id], where: label.eq(key))
+            .collect();
+        expect(result.numRows, 0);
+        expect(result['id'], isA<Int32Column>());
+        expect(source.bytesRead, chunk.bloomFilterLength);
+        expect(
+          reader
+              .scan(columns: [id], where: label.eq('item-0575'))
+              .collect()
+              .row(0)
+              .int32(id),
+          575,
+        );
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+
   test('bounded input and borrowed native handle', () async {
     final bytes = fixture.readAsBytesSync();
     final input = await ParquetInput.spool(
@@ -163,4 +281,20 @@ void main() {
       }
     },
   );
+}
+
+final class _CountingSource implements SyncParquetSource {
+  _CountingSource(Uint8List bytes) : _inner = MemorySource.fromUint8List(bytes);
+  final MemorySource _inner;
+  int bytesRead = 0;
+  @override
+  int get length => _inner.length;
+  @override
+  Bytes read(int offset, int length) {
+    bytesRead += length;
+    return _inner.read(offset, length);
+  }
+
+  @override
+  void close() => _inner.close();
 }
